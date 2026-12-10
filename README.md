@@ -1,0 +1,48 @@
+# 玻璃反射去除与图像风格转换
+
+数字图像处理课程期末大作业。任务是在 OpenRR-5k 上做单张图像的玻璃反射去除，并对去反射结果做传统风格转换。
+
+方法不让网络直接输出图像，而是把反射层表示为多尺度高斯基的线性组合，网络只估计逐位置、逐尺度的系数，再由公式重建并做减法。训练分三阶段增量进行：新增参数初始化为 0、上一阶段参数冻结，保证每一步改进可归因。
+
+在 300 张验证图上，PSNR 由 29.065 dB 提升到 32.706 dB（+3.642），强反射子集提升 7.478 dB，SSIM 0.9684。
+
+## 目录结构
+
+```
+代码/
+  ours3/   主方案：系数网络训练（coefnet_v3/v5/v5b/v5c）、评测、探针与审计脚本、演示程序
+  ours2/   Li & Brown 路线与两条路线的融合/硬路由实验
+  ours/    早期传统方法实现（Laplacian L0、暗通道、面纱分解、风格转换等）
+```
+
+## 环境
+
+```bash
+pip install -r 代码/ours3/requirements-demo.txt
+```
+
+CPU 可运行，单张 1024×1024 推理约需数秒；有 CUDA 时更快。
+
+## 复现
+
+工作目录为 `代码/ours3`：
+
+```bash
+python coefnet_v3_train.py     # 第一阶段
+python coefnet_v5_train.py     # 第二阶段
+python coefnet_v5b_train.py    # 续训第二阶段
+python coefnet_v5c_train.py    # 第三阶段（精细尺度修正）
+python eval_v5c.py 0.7         # 全量评测并输出对比图
+python demo_app_v2.py          # 启动演示程序
+```
+
+评测与消融的中间数据、审计日志由 `probe_*.py` / `audit_*.py` 生成，输出位于 `结果/审计`。
+
+## 数据与权重
+
+- OpenRR-5k 数据集（约 11 GB）未随仓库上传，请从官方渠道获取后放置于 `数据集/OpenRR-5k/extracted`。
+- 训练权重（约 1.8 GB）未上传：`coefnet_v3.pth`、`coefnet_v5b_corr.pth`、`coefnet_v5c_thin.pth` 可由上述训练脚本重新生成。
+
+## 说明
+
+本仓库为课程作业的代码快照，只包含源代码与依赖说明；数据集、权重、运行结果与实验报告不在仓库内。

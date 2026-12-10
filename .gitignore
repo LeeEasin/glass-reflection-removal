@@ -1,0 +1,34 @@
+# ---- 数据集与运行结果 ----
+数据集/
+结果/
+备份/
+交付/
+实验记录/
+风格转换样例/
+传统方法官方代码/
+反光消除文献/
+文献中文翻译/
+报告/
+
+# ---- 第三方基线仓库 ----
+代码/RAGNet/
+代码/XReflection/
+代码/reflectSuppress/
+代码/li_cvpr14_layer/
+代码/levin_reflections/
+代码/epfl_laplacian_l0/
+代码/OpenRR-5k/
+
+# ---- 运行产物 ----
+**/__pycache__/
+**/*.pyc
+**/.venv*/
+**/.pydeps/
+**/build/
+**/dist/
+**/weights/
+**/*.pth
+**/*.onnx
+**/*.npz
+**/*.log
+**/*.tmp

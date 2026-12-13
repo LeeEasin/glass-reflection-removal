@@ -9,7 +9,7 @@
 ## 目录结构
 
 ```
-代码/
+src/
   multiscale_coefnet/   主方法：多尺度系数网络训练、评测、探针与演示程序
   li_brown_fusion/      Li & Brown 路线与两种方法的融合/硬路由实验
   traditional_methods/  第 6 章 12 类传统方法与风格转换实现
@@ -19,14 +19,14 @@
 ## 环境
 
 ```bash
-pip install -r 代码/multiscale_coefnet/requirements-demo.txt
+pip install -r src/multiscale_coefnet/requirements-demo.txt
 ```
 
 CPU 可运行，单张 1024×1024 推理约需数秒；有 CUDA 时更快。
 
 ## 复现
 
-工作目录为 `代码/multiscale_coefnet`：
+工作目录为 `src/multiscale_coefnet`：
 
 ```bash
 python coefnet_v3_train.py     # 第一阶段

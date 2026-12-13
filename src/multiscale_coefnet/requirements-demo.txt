@@ -1,0 +1,15 @@
+# Demo 运行所需的最小依赖（在别的电脑上复现时使用）
+# 安装：pip install -r requirements-demo.txt
+torch>=2.0
+torchvision>=0.15
+gradio>=4.44,<7
+opencv-contrib-python>=4.8,<5
+numpy>=1.24,<3
+tqdm
+pillow
+
+# 说明：
+# 1) 若只装了普通 opencv-python（不带 contrib），油画风格会自动退化为 stylization，不会报错；
+# 2) CPU 也能跑，只是单张 1024×1024 的推理会慢几秒；
+# 3) 还需要把 weights/ 下这三个文件一起拷贝：
+#    coefnet_v3.pth（约 47 MB）、coefnet_v5b_corr.pth（约 53 MB）、coefnet_v5c_thin.pth（约 53 MB）

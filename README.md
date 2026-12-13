@@ -42,7 +42,14 @@ python demo_app_v2.py          # 启动演示程序
 ## 数据与权重
 
 - OpenRR-5k 数据集（约 11 GB）未随仓库上传，请从官方渠道获取后放置于 `数据集/OpenRR-5k/extracted`。
-- 训练权重（约 1.8 GB）未上传：`coefnet_v3.pth`、`coefnet_v5b_corr.pth`、`coefnet_v5c_thin.pth` 可由上述训练脚本重新生成。
+
+## 权重下载
+
+推理所需的三个权重已打包发布在 Release（约 142 MB）：
+
+- https://github.com/LeeEasin/glass-reflection-removal/releases/tag/v1.0
+
+下载 `coefnet_weights_v1.0.zip`，解压后放入 `src/multiscale_coefnet/weights/`，即可运行 `demo_app_v2.py` 与 `eval_v5c.py`。压缩包内含 `coefnet_v3.pth`（阶段一）、`coefnet_v5b_corr.pth`（阶段二）、`coefnet_v5c_thin.pth`（阶段三）；其余中间检查点未上传，可由训练脚本重新生成。
 
 ## 说明
 

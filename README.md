@@ -10,22 +10,22 @@
 
 ```
 代码/
-  ours3/   主方案：系数网络训练（coefnet_v3/v5/v5b/v5c）、评测、探针与审计脚本、演示程序
-  ours2/   Li & Brown 路线与两条路线的融合/硬路由实验
-  ours/    早期传统方法实现（Laplacian L0、暗通道、面纱分解、风格转换等）
+  multiscale_coefnet/   主方法：多尺度系数网络训练、评测、探针与演示程序
+  li_brown_fusion/      Li & Brown 路线与两种方法的融合/硬路由实验
+  traditional_methods/  第 6 章 12 类传统方法与风格转换实现
 ```
 
 ## 环境
 
 ```bash
-pip install -r 代码/ours3/requirements-demo.txt
+pip install -r 代码/multiscale_coefnet/requirements-demo.txt
 ```
 
 CPU 可运行，单张 1024×1024 推理约需数秒；有 CUDA 时更快。
 
 ## 复现
 
-工作目录为 `代码/ours3`：
+工作目录为 `代码/multiscale_coefnet`：
 
 ```bash
 python coefnet_v3_train.py     # 第一阶段

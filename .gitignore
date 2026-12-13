@@ -13,6 +13,9 @@
 # ---- 第三方基线仓库 ----
 代码/RAGNet/
 代码/XReflection/
+第三方参考/
+Mac打包包/
+*.zip
 代码/reflectSuppress/
 代码/li_cvpr14_layer/
 代码/levin_reflections/

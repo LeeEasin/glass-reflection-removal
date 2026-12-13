@@ -2,9 +2,25 @@
 
 数字图像处理课程期末大作业。任务是在 OpenRR-5k 上做单张图像的玻璃反射去除，并对去反射结果做传统风格转换。
 
-方法不是让网络直接输出图像，而是把反射层表示为多尺度高斯基的线性组合，网络只估计逐位置、逐尺度的系数，再由公式重建并做减法。训练分三阶段增量进行：新增参数初始化为 0、上一阶段参数冻结，保证每一步改进可归因。
+## 方法概述
 
-在 300 张验证图上，PSNR 由 29.065 dB 提升到 32.706 dB（+3.642），强反射子集提升 7.478 dB，SSIM 0.9684。
+记输入图像为 I、反射层为 R，重建式为 `O = clip(I − R, 0, 255)`，其中
+
+```
+R = Σ_{k∈{8,16,32,64}} (α_k + δ_k) · G_k + s · Σ_{k∈{2,4}} δ'_k · G_k
+```
+
+`G_k = gray(I) ∗ Gauss(σ_k)` 是第 k 个尺度的高斯基；α_k 为灰度系数（三通道共用），δ_k 为逐通道彩色修正系数，δ'_k 为精细尺度修正系数，s = 0.7。网络只回归这些系数，图像由公式重建。
+
+训练按三阶段增量进行，每阶段只新增一组参数（初始化为 0）并冻结上一阶段参数，因此每一步增益可单独归因：
+
+| 阶段 | 脚本 | 新增参数 | 作用 | 验证集 PSNR |
+|---|---|---|---|---|
+| 一 | `coefnet_v3_train.py` | α_k，4 个较大尺度（σ=8/16/32/64），灰度，1/64 网格 | 估计反射的粗尺度亮斑与面纱 | 29.065 → 31.511 |
+| 二 | `coefnet_v5_train.py`、`coefnet_v5b_train.py` | δ_k，逐通道彩色，1/16 网格 | 修正色偏与减除幅度不足 | 31.511 → 32.365 |
+| 三 | `coefnet_v5c_train.py` | δ'_k，σ=2、4 的精细尺度，1/64 网格 | 恢复反射区内的细小纹理 | 32.365 → 32.706 |
+
+表中 PSNR 为 300 张验证图的全图平均：基线 29.065 dB，最终 32.706 dB；强反射子集提升 7.478 dB，SSIM 0.9684。
 
 ## 目录结构
 
@@ -29,11 +45,11 @@ CPU 可运行，单张 1024×1024 推理约需数秒；有 CUDA 时更快。
 工作目录为 `src/multiscale_coefnet`：
 
 ```bash
-python coefnet_v3_train.py     # 第一阶段
-python coefnet_v5_train.py     # 第二阶段
-python coefnet_v5b_train.py    # 续训第二阶段
-python coefnet_v5c_train.py    # 第三阶段（精细尺度修正）
-python eval_v5c.py 0.7         # 全量评测并输出对比图
+python coefnet_v3_train.py     # 阶段一：训练灰度 4 尺度系数 → coefnet_v3.pth
+python coefnet_v5_train.py     # 阶段二上：冻结阶段一，训练彩色修正系数 → coefnet_v5_corr.pth
+python coefnet_v5b_train.py    # 阶段二续：从 coefnet_v5_corr_ep10.pth 续训 → coefnet_v5b_corr.pth
+python coefnet_v5c_train.py    # 阶段三：加入 σ=2,4 精细尺度修正 → coefnet_v5c_thin.pth
+python eval_v5c.py 0.7         # 全量评测（精细尺度强度 s=0.7）
 python demo_app_v2.py          # 启动演示程序
 ```
 
@@ -49,8 +65,8 @@ python demo_app_v2.py          # 启动演示程序
 
 - https://github.com/LeeEasin/glass-reflection-removal/releases/tag/v1.0
 
-下载 `coefnet_weights_v1.0.zip`，解压后放入 `src/multiscale_coefnet/weights/`，即可运行 `demo_app_v2.py` 与 `eval_v5c.py`。压缩包内含 `coefnet_v3.pth`（阶段一）、`coefnet_v5b_corr.pth`（阶段二）、`coefnet_v5c_thin.pth`（阶段三）；其余中间检查点未上传，可由训练脚本重新生成。
+下载 `coefnet_weights_v1.0.zip`，解压后放入 `src/multiscale_coefnet/weights/`，即可运行 `demo_app_v2.py` 与 `eval_v5c.py`。压缩包内含三个阶段各自的权重，推理时串联使用：`coefnet_v3.pth`（阶段一，α_k）、`coefnet_v5b_corr.pth`（阶段二，δ_k）、`coefnet_v5c_thin.pth`（阶段三，δ'_k）。其余中间检查点未上传，可由训练脚本重新生成。
 
 ## 说明
 
-本仓库为课程作业的代码快照，只包含源代码与依赖说明；数据集、权重、运行结果与实验报告不在仓库内。
+本仓库为课程作业的代码快照，只包含源代码与依赖说明；数据集、运行结果与实验报告不在仓库内，预训练权重见上方 Release。

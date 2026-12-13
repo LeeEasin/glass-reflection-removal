@@ -12,8 +12,8 @@ from pipeline_v3 import restore_v3, gate_prob, dehaze
 
 BL = r"D:\数字图像处理大作业\反射去除\数据集\OpenRR-5k\extracted\val_300_blended\val_300\blended"
 GT = r"D:\数字图像处理大作业\反射去除\数据集\OpenRR-5k\extracted\val_300_transmission\transmission_layer"
-RBL = r"D:\数字图像处理大作业\反射去除\代码\RAGNet\RAGNet-master\testsets\real20\blended"
-RGT = r"D:\数字图像处理大作业\反射去除\代码\RAGNet\RAGNet-master\testsets\real20\transmission_layer"
+RBL = r"D:\数字图像处理大作业\反射去除\代码\未交付\RAGNet\RAGNet-master\testsets\real20\blended"
+RGT = r"D:\数字图像处理大作业\反射去除\代码\未交付\RAGNet\RAGNet-master\testsets\real20\transmission_layer"
 OUT = r"D:\数字图像处理大作业\反射去除\结果\路线4暗通道"
 LOG = r"D:\数字图像处理大作业\反射去除\结果\审计\pipeline_v3_eval.txt"
 logf = open(LOG, "w", encoding="utf-8")

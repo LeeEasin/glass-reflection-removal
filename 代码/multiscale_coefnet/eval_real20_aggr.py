@@ -8,8 +8,8 @@ import numpy as np
 from tools import read_img, calc_psnr, calc_ssim
 from pipeline_entry import process
 
-BL = r"D:\数字图像处理大作业\反射去除\代码\RAGNet\RAGNet-master\testsets\real20\blended"
-GT = r"D:\数字图像处理大作业\反射去除\代码\RAGNet\RAGNet-master\testsets\real20\transmission_layer"
+BL = r"D:\数字图像处理大作业\反射去除\代码\未交付\RAGNet\RAGNet-master\testsets\real20\blended"
+GT = r"D:\数字图像处理大作业\反射去除\代码\未交付\RAGNet\RAGNet-master\testsets\real20\transmission_layer"
 LOG = r"D:\数字图像处理大作业\反射去除\结果\审计\real20_aggressive.txt"
 logf = open(LOG, "w", encoding="utf-8")
 

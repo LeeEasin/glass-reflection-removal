@@ -1,5 +1,5 @@
 # 路线2：相对平滑度层分离（Li & Brown, CVPR 2014）的 Python 移植
-# 源：代码/li_cvpr14_layer/septRelSmo.m（官方 MATLAB）
+# 源：代码/未交付/li_cvpr14_layer/septRelSmo.m（官方 MATLAB）
 # 模型：I = L1 + L2，L1=背景(透射)、L2=反射
 #   对 L1 做 l0 式梯度稀疏（弱梯度全归 L2 => L2 自动平滑 = "相对平滑度"）
 #   拉普拉斯保真 lambda*||lap(L1)-lap(I)||^2 保住 L1 的细节结构

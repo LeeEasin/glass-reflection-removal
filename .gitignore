@@ -10,17 +10,11 @@
 文献中文翻译/
 报告/
 
-# ---- 第三方基线仓库 ----
-代码/RAGNet/
-代码/XReflection/
+# ---- 第三方基线仓库（未交付）----
+代码/未交付/
 第三方参考/
 Mac打包包/
 *.zip
-代码/reflectSuppress/
-代码/li_cvpr14_layer/
-代码/levin_reflections/
-代码/epfl_laplacian_l0/
-代码/OpenRR-5k/
 
 # ---- 运行产物 ----
 **/__pycache__/

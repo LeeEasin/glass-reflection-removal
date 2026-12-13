@@ -2,7 +2,7 @@
 """
 Li & Brown (CVPR 2014) 相对平滑度层分离的 Python 移植与对照
 
-忠实移植 `代码/li_cvpr14_layer/septRelSmo.m`：
+忠实移植 `代码/未交付/li_cvpr14_layer/septRelSmo.m`：
   目标：把混合图分成"背景层 L1（保留强边缘）"与"反射层 L2（更平滑）"
   方法：半二次分裂 + 频域闭式解 + 梯度 L0 阈值（3 次迭代）
   调用：lambda=50, lb=0, hb=I, L1 初始=I（与官方 demo.m 一致）

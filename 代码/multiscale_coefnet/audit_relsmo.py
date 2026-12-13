@@ -21,7 +21,7 @@ for nm in ["val_0064.jpg", "val_0001.jpg"]:
           (nm, calc_psnr(a, b), np.abs(a.astype(int) - b.astype(int)).max()), flush=True)
 
 # 官方 demo 图（自带输入，官方 demo 里用 lambda=50 得到 background/reflection）
-p = r"D:\数字图像处理大作业\反射去除\代码\li_cvpr14_layer\reflection_in.jpg"
+p = r"D:\数字图像处理大作业\反射去除\代码\未交付\li_cvpr14_layer\reflection_in.jpg"
 D = read_img(p)
 print("官方demo图尺寸:", D.shape, flush=True)
 L1, L2 = relsmo(D, 50.0, 0.05)

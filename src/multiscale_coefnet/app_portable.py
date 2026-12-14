@@ -517,7 +517,7 @@ def run_gui():
     state = {"I": None, "O": None, "R": None, "styled": None, "path": None,
              "busy": False, "img_l": None, "img_r": None, "remover": None,
              "style": "原图", "style_token": 0, "style_alpha": 1.0,
-             "show_heat": False}
+             "show_heat": False, "show_cmp": False}
     style_buttons = {}
 
     def dialog(title, body):
@@ -694,10 +694,13 @@ def run_gui():
         if img is None:
             dialog("打开失败", "无法读取这张图片，请换一张 jpg / png 试试。")
             return
-        state.update(I=img, O=None, R=None, styled=None, path=p, show_heat=False)
+        state.update(I=img, O=None, R=None, styled=None, path=p,
+                     show_heat=False, show_cmp=False)
         state["style_token"] += 1          # 丢弃上一张图未完成的风格任务
         heat_btn.configure(state="disabled")
+        cmp_btn.configure(state="disabled")
         set_heat_btn(False)
+        set_cmp_btn(False)
         reset_view()
         hide_welcome()                     # 打开图片后恢复白底双面板
         show_image("L", img)
@@ -733,10 +736,12 @@ def run_gui():
         threading.Thread(target=worker, args=(float(s_var.get()),), daemon=True).start()
 
     def done(O, R, dt):
-        state.update(O=O, R=R, styled=None, busy=False, show_heat=False)
+        state.update(O=O, R=R, styled=None, busy=False, show_heat=False, show_cmp=False)
         blend["base"] = None
         heat_btn.configure(state="normal")
+        cmp_btn.configure(state="normal")
         set_heat_btn(False)
+        set_cmp_btn(False)
         show_image("R", O)
         primary.configure(state="normal", text="开始处理")
         set_status(right="%.2fs · 强度 %.2f · 反射均值 %.1f"
@@ -817,15 +822,21 @@ def run_gui():
     def choose_style(name):
         if state["show_heat"]:
             toggle_heat()               # 先退回结果视图，再套用风格
+        if state["show_cmp"]:
+            state["show_cmp"] = False
+            set_cmp_btn(False)
         set_style(name, apply=True)
 
     def reset_all():
         if state["busy"]:
             return
-        state.update(I=None, O=None, R=None, styled=None, path=None, show_heat=False)
+        state.update(I=None, O=None, R=None, styled=None, path=None,
+                     show_heat=False, show_cmp=False)
         state["style_token"] += 1
         heat_btn.configure(state="disabled")
+        cmp_btn.configure(state="disabled")
         set_heat_btn(False)
+        set_cmp_btn(False)
         reset_view()
         clear_image(lab_l, "img_l", "点击打开图片", "L")
         clear_image(lab_r, "img_r", "处理结果会显示在这里", "R")
@@ -835,19 +846,30 @@ def run_gui():
         show_welcome()                      # 回到未打开图片时的海报背景
         set_status("未打开图片", "就绪")
 
-    def show_compare(pressed):
-        if state["O"] is None:
-            return
-        if pressed and state["I"] is not None:
-            blend["base"] = None                     # 对比时看原图，不混合
-            show_image("R", state["I"])
-            set_status(right="对比：原图（松开恢复结果）")
+    def set_cmp_btn(on):
+        if on:
+            cmp_btn.configure(fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+                              text_color=WHITE, border_width=0)
         else:
+            cmp_btn.configure(fg_color="transparent", hover_color="#F3F5F8",
+                              text_color=TEXT_MID, border_width=0)
+
+    def toggle_compare():
+        if state["O"] is None:
+            set_status(right="先点“开始处理”，再对比原图")
+            return
+        state["show_cmp"] = not state["show_cmp"]
+        if state["show_cmp"]:
             if state["show_heat"]:
-                blend["base"] = None
-                show_image("R", heat_bgr())
-            else:
-                show_result_view()
+                state["show_heat"] = False
+                set_heat_btn(False)
+            blend["base"] = None
+            show_image("R", state["I"])
+            set_cmp_btn(True)
+            set_status(right="对比：原图（再点“对比”恢复结果）")
+        else:
+            show_result_view()
+            set_cmp_btn(False)
             set_status(right="对比结束")
 
     def heat_bgr():
@@ -867,15 +889,19 @@ def run_gui():
     def set_heat_btn(on):
         if on:
             heat_btn.configure(text="看结果", fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
-                               text_color=WHITE, border_width=0)
+                               text_color=WHITE, border_width=1, border_color=PRIMARY)
         else:
-            heat_btn.configure(text="反射层", fg_color="transparent", hover_color="#F3F5F8",
-                               text_color=TEXT_MID, border_width=0)
+            heat_btn.configure(text="反射层", fg_color=WHITE, hover_color="#F5F7FA",
+                               text_color=TEXT_MID, border_width=1,
+                               border_color=SECONDARY_BORDER)
 
     def toggle_heat():
         if state["R"] is None:
             set_status(right="先点“开始处理”，再查看反射层")
             return
+        if state["show_cmp"]:
+            state["show_cmp"] = False
+            set_cmp_btn(False)
         state["show_heat"] = not state["show_heat"]
         if state["show_heat"]:
             blend["base"] = None
@@ -1111,18 +1137,19 @@ def run_gui():
 
     card_head(card_l, "输入", "重置", reset_all)
     area_l, lab_l = img_area(card_l, "点击打开图片")
-    cmp_btn = card_head(card_r, "结果", "对比", None)
+    cmp_btn = card_head(card_r, "结果", "对比", toggle_compare)
     area_r, lab_r = img_area(card_r, "处理结果会显示在这里")
 
-    heat_btn = ctk.CTkButton(cmp_btn.master, text="反射层", width=62, height=26,
-                             corner_radius=6, fg_color="transparent",
-                             hover_color="#F3F5F8", text_color=TEXT_MID,
+    heat_btn = ctk.CTkButton(cmp_btn.master, text="反射层", width=76, height=26,
+                             corner_radius=6, fg_color=WHITE,
+                             hover_color="#F5F7FA", text_color=TEXT_MID,
+                             border_width=1, border_color=SECONDARY_BORDER,
                              font=F(11), command=toggle_heat)
     heat_btn.pack(side="right", padx=(0, 6))
     heat_btn.configure(state="disabled")
 
-    cmp_btn.bind("<ButtonPress-1>", lambda e: show_compare(True))
-    cmp_btn.bind("<ButtonRelease-1>", lambda e: show_compare(False))
+    # 按钮的点击行为由 command 触发：CTkButton 的事件绑在内部画布上，
+    # 在外层控件上 bind 按住/松开并不可靠。
 
     def click_left(e):
         if state["I"] is None:

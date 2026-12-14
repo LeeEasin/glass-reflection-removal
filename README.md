@@ -50,7 +50,7 @@ python coefnet_v5_train.py     # 阶段二上：冻结阶段一，训练彩色�
 python coefnet_v5b_train.py    # 阶段二续：从 coefnet_v5_corr_ep10.pth 续训 → coefnet_v5b_corr.pth
 python coefnet_v5c_train.py    # 阶段三：加入 σ=2,4 精细尺度修正 → coefnet_v5c_thin.pth
 python eval_v5c.py 0.7         # 全量评测（精细尺度强度 s=0.7）
-python demo_app_v2.py          # 启动演示程序
+python app_portable.py         # 启动免安装桌面演示程序
 ```
 
 评测与消融的中间数据、审计日志由 `probe_*.py` / `audit_*.py` 生成，输出位于 `结果/审计`。

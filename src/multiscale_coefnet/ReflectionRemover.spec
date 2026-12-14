@@ -30,7 +30,11 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=[],
+    # onnxruntime.tools.pytorch_export_* 会把 torch / transformers 整条依赖拖进来，
+    # 本程序只用 onnxruntime 推理，不需要这些训练期工具，显式排除以控制包体积。
+    excludes=['torch', 'torchvision', 'torchaudio', 'transformers', 'datasets',
+              'bitsandbytes', 'llvmlite', 'pyarrow', 'scipy', 'sklearn', 'pandas',
+              'matplotlib', 'IPython', 'jupyter', 'onnxruntime.tools'],
     noarchive=False,
     optimize=0,
 )

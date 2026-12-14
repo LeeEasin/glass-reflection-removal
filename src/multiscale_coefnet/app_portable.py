@@ -516,7 +516,8 @@ def run_gui():
 
     state = {"I": None, "O": None, "R": None, "styled": None, "path": None,
              "busy": False, "img_l": None, "img_r": None, "remover": None,
-             "style": "原图", "style_token": 0, "style_alpha": 1.0}
+             "style": "原图", "style_token": 0, "style_alpha": 1.0,
+             "show_heat": False}
     style_buttons = {}
 
     def dialog(title, body):
@@ -693,8 +694,10 @@ def run_gui():
         if img is None:
             dialog("打开失败", "无法读取这张图片，请换一张 jpg / png 试试。")
             return
-        state.update(I=img, O=None, R=None, styled=None, path=p)
+        state.update(I=img, O=None, R=None, styled=None, path=p, show_heat=False)
         state["style_token"] += 1          # 丢弃上一张图未完成的风格任务
+        heat_btn.configure(state="disabled")
+        set_heat_btn(False)
         reset_view()
         hide_welcome()                     # 打开图片后恢复白底双面板
         show_image("L", img)
@@ -730,8 +733,10 @@ def run_gui():
         threading.Thread(target=worker, args=(float(s_var.get()),), daemon=True).start()
 
     def done(O, R, dt):
-        state.update(O=O, R=R, styled=None, busy=False)
+        state.update(O=O, R=R, styled=None, busy=False, show_heat=False)
         blend["base"] = None
+        heat_btn.configure(state="normal")
+        set_heat_btn(False)
         show_image("R", O)
         primary.configure(state="normal", text="开始处理")
         set_status(right="%.2fs · 强度 %.2f · 反射均值 %.1f"
@@ -810,13 +815,17 @@ def run_gui():
             apply_style_now(name)
 
     def choose_style(name):
+        if state["show_heat"]:
+            toggle_heat()               # 先退回结果视图，再套用风格
         set_style(name, apply=True)
 
     def reset_all():
         if state["busy"]:
             return
-        state.update(I=None, O=None, R=None, styled=None, path=None)
+        state.update(I=None, O=None, R=None, styled=None, path=None, show_heat=False)
         state["style_token"] += 1
+        heat_btn.configure(state="disabled")
+        set_heat_btn(False)
         reset_view()
         clear_image(lab_l, "img_l", "点击打开图片", "L")
         clear_image(lab_r, "img_r", "处理结果会显示在这里", "R")
@@ -834,11 +843,49 @@ def run_gui():
             show_image("R", state["I"])
             set_status(right="对比：原图（松开恢复结果）")
         else:
-            cur = state["styled"] if state["styled"] is not None else state["O"]
-            if cur is not None:
-                blend["base"] = state["O"] if state["styled"] is not None else None
-                show_image("R", cur)
+            if state["show_heat"]:
+                blend["base"] = None
+                show_image("R", heat_bgr())
+            else:
+                show_result_view()
             set_status(right="对比结束")
+
+    def heat_bgr():
+        """把反射层 R 画成热图：越亮表示该处反射越强"""
+        R = state["R"]
+        mag = np.abs(R).mean(axis=2)
+        vmax = max(float(np.percentile(mag, 99)), 1.0)
+        g = np.clip(mag / vmax * 255.0, 0, 255).astype(np.uint8)
+        return cv2.applyColorMap(g, cv2.COLORMAP_INFERNO)
+
+    def show_result_view():
+        cur = state["styled"] if state["styled"] is not None else state["O"]
+        if cur is not None:
+            blend["base"] = state["O"] if state["styled"] is not None else None
+            show_image("R", cur)
+
+    def set_heat_btn(on):
+        if on:
+            heat_btn.configure(text="看结果", fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
+                               text_color=WHITE, border_width=0)
+        else:
+            heat_btn.configure(text="反射层", fg_color="transparent", hover_color="#F3F5F8",
+                               text_color=TEXT_MID, border_width=0)
+
+    def toggle_heat():
+        if state["R"] is None:
+            set_status(right="先点“开始处理”，再查看反射层")
+            return
+        state["show_heat"] = not state["show_heat"]
+        if state["show_heat"]:
+            blend["base"] = None
+            show_image("R", heat_bgr())
+            set_heat_btn(True)
+            set_status(right="反射层热图：越亮表示该处反射越强")
+        else:
+            show_result_view()
+            set_heat_btn(False)
+            set_status(right="已恢复结果视图")
 
     def save_result(*_):
         cur = state["styled"] if state["styled"] is not None else state["O"]
@@ -1066,6 +1113,13 @@ def run_gui():
     area_l, lab_l = img_area(card_l, "点击打开图片")
     cmp_btn = card_head(card_r, "结果", "对比", None)
     area_r, lab_r = img_area(card_r, "处理结果会显示在这里")
+
+    heat_btn = ctk.CTkButton(cmp_btn.master, text="反射层", width=62, height=26,
+                             corner_radius=6, fg_color="transparent",
+                             hover_color="#F3F5F8", text_color=TEXT_MID,
+                             font=F(11), command=toggle_heat)
+    heat_btn.pack(side="right", padx=(0, 6))
+    heat_btn.configure(state="disabled")
 
     cmp_btn.bind("<ButtonPress-1>", lambda e: show_compare(True))
     cmp_btn.bind("<ButtonRelease-1>", lambda e: show_compare(False))

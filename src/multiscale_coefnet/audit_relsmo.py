@@ -3,7 +3,7 @@
 # ② 用官方 demo 自带图 reflection_in.jpg 跑，看行为是否与官方 demo 一致
 import sys
 sys.path.insert(0, r"D:\数字图像处理大作业\反射去除\src\traditional_methods")
-sys.path.insert(0, r"D:\数字图像处理大作业\反射去除\src\li_brown_fusion")
+sys.path.insert(0, r"D:\数字图像处理大作业\反射去除\src\traditional_methods\li_brown_fusion")
 import numpy as np
 from tools import read_img, save_img, calc_psnr
 from relsmo import relsmo

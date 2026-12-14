@@ -9,7 +9,7 @@ import sys
 import time
 
 sys.path.insert(0, r"D:\数字图像处理大作业\反射去除\src\traditional_methods")
-sys.path.insert(0, r"D:\数字图像处理大作业\反射去除\src\li_brown_fusion")
+sys.path.insert(0, r"D:\数字图像处理大作业\反射去除\src\traditional_methods\li_brown_fusion")
 import numpy as np
 import cv2
 from tools import read_img, save_img, calc_psnr, calc_ssim

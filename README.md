@@ -27,8 +27,8 @@ R = Σ_{k∈{8,16,32,64}} (α_k + δ_k) · G_k + s · Σ_{k∈{2,4}} δ'_k · G_
 ```
 src/
   multiscale_coefnet/   主方法：多尺度系数网络训练、评测、探针与演示程序
-  li_brown_fusion/      Li & Brown 路线与两种方法的融合/硬路由实验
   traditional_methods/  第 6 章 12 类传统方法与风格转换实现
+    li_brown_fusion/    Li & Brown 路线与两种方法的融合/硬路由实验
   未交付/               第三方基线仓库与本地参考代码（不入库）
 ```
 

@@ -517,7 +517,7 @@ def run_gui():
     state = {"I": None, "O": None, "R": None, "styled": None, "path": None,
              "busy": False, "img_l": None, "img_r": None, "remover": None,
              "style": "原图", "style_token": 0, "style_alpha": 1.0,
-             "show_heat": False, "show_cmp": False}
+             "show_heat": False, "show_cmp": False, "from_cam": False}
     style_buttons = {}
 
     def dialog(title, body):
@@ -685,6 +685,7 @@ def run_gui():
     def open_file(*_):
         if state["busy"]:
             return
+        stop_stream()                     # 实时预览中点“打开图片”先停掉摄像头
         p = filedialog.askopenfilename(
             title="选择图片",
             filetypes=[("图片", "*.jpg *.jpeg *.png *.bmp *.webp"), ("所有文件", "*.*")])
@@ -695,7 +696,7 @@ def run_gui():
             dialog("打开失败", "无法读取这张图片，请换一张 jpg / png 试试。")
             return
         state.update(I=img, O=None, R=None, styled=None, path=p,
-                     show_heat=False, show_cmp=False)
+                     show_heat=False, show_cmp=False, from_cam=False)
         state["style_token"] += 1          # 丢弃上一张图未完成的风格任务
         heat_btn.configure(state="disabled")
         cmp_btn.configure(state="disabled")
@@ -723,7 +724,7 @@ def run_gui():
             root.after(0, failed, str(e))
 
     def start_process(*_):
-        if state["busy"]:
+        if state["busy"] or cam["run"]:
             return
         if state["I"] is None:
             dialog("还没有图片", "先点左上角“打开图片”，或者点左侧的空白区域。")
@@ -736,7 +737,8 @@ def run_gui():
         threading.Thread(target=worker, args=(float(s_var.get()),), daemon=True).start()
 
     def done(O, R, dt):
-        state.update(O=O, R=R, styled=None, busy=False, show_heat=False, show_cmp=False)
+        state.update(O=O, R=R, styled=None, busy=False, show_heat=False,
+                     show_cmp=False, from_cam=False)
         blend["base"] = None
         heat_btn.configure(state="normal")
         cmp_btn.configure(state="normal")
@@ -830,8 +832,9 @@ def run_gui():
     def reset_all():
         if state["busy"]:
             return
+        stop_stream()                     # 重置时一并关掉摄像头
         state.update(I=None, O=None, R=None, styled=None, path=None,
-                     show_heat=False, show_cmp=False)
+                     show_heat=False, show_cmp=False, from_cam=False)
         state["style_token"] += 1
         heat_btn.configure(state="disabled")
         cmp_btn.configure(state="disabled")
@@ -916,7 +919,7 @@ def run_gui():
     def save_result(*_):
         cur = state["styled"] if state["styled"] is not None else state["O"]
         if cur is None:
-            dialog("没有结果", "先打开图片并点“开始处理”。")
+            dialog("没有结果", "先打开图片（或打开摄像头）并点“开始处理”。")
             return
         p = filedialog.asksaveasfilename(defaultextension=".png",
                                          filetypes=[("PNG", "*.png"), ("JPEG", "*.jpg")])
@@ -926,8 +929,194 @@ def run_gui():
         if state["styled"] is not None and state["O"] is not None and alpha < 0.999:
             cur = np.clip(np.round(state["styled"].astype(np.float32) * alpha +
                                    state["O"].astype(np.float32) * (1 - alpha)), 0, 255).astype(np.uint8)
+        # 摄像头拍下的帧：预览是降采样处理的，保存时按原始分辨率再跑一次，避免存成 512 的小图
+        if state["from_cam"] and state["style"] == "原图" and cam["last_full"] is not None:
+            set_status(right="正在输出全尺寸结果…")
+            root.update_idletasks()
+            try:
+                if state["remover"] is None:
+                    state["remover"] = Remover()
+                cur = state["remover"].infer(cam["last_full"], float(s_var.get()))[0]
+            except Exception:
+                pass
         write_image(p, cur)
-        set_status(right="已保存：%s" % os.path.basename(p))
+        set_status(right="已保存：%s（%d×%d）"
+                   % (os.path.basename(p), cur.shape[1], cur.shape[0]))
+
+    # ---------- 实时摄像头（流式输入） ----------
+    # 采集线程只留最新一帧，推理线程取最新帧处理后送回界面：刷新率由推理速度决定，
+    # 处理不过来的旧帧直接丢弃，所以画面不会越跑越滞后。
+    CAM_MAX = 512            # 实时模式处理的最长边：越小刷新越快
+
+    cam = {"cap": None, "run": False, "gen": 0, "frame": None, "done": 0,
+           "n": 0, "t0": 0.0, "fps": 0.0, "strength": 0.7, "idx": 0,
+           "last_full": None}
+
+    def set_styles_enabled(on):
+        for b in style_buttons.values():
+            b.configure(state=("normal" if on else "disabled"))
+
+    def cap_open(idx):
+        """按平台挑后端打开摄像头；有些设备首帧是黑的，多读几帧再确认"""
+        backends = ([cv2.CAP_DSHOW, cv2.CAP_MSMF] if sys.platform == "win32"
+                    else [cv2.CAP_AVFOUNDATION] if sys.platform == "darwin" else [])
+        for be in backends + [None]:
+            cap = cv2.VideoCapture(idx) if be is None else cv2.VideoCapture(idx, be)
+            if not cap.isOpened():
+                cap.release()
+                continue
+            try:                              # 尽量要 720p；不支持时保持默认分辨率
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1280)
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 720)
+            except Exception:
+                pass
+            for _ in range(6):
+                ok, fr = cap.read()
+                if ok and fr is not None:
+                    return cap
+                time.sleep(0.05)
+            cap.release()
+        return None
+
+    def grab_loop(cap, gen):
+        try:
+            while cam["run"] and cam["gen"] == gen:
+                ok, fr = cap.read()
+                if not ok or fr is None:
+                    time.sleep(0.02)
+                    continue
+                cam["frame"] = fr            # 覆盖式写入：处理慢时自动丢帧
+                cam["done"] += 1
+        finally:
+            try:
+                cap.release()
+            except Exception:
+                pass
+
+    def proc_loop(gen):
+        seen = -1
+        last_ok = time.time()
+        while cam["run"] and cam["gen"] == gen:
+            if state["remover"] is None:
+                try:
+                    state["remover"] = Remover()
+                except Exception as e:
+                    root.after(0, stream_fail, "模型加载失败：%s" % (e,))
+                    return
+            if cam["frame"] is None or cam["done"] == seen:
+                if time.time() - last_ok > 4.0:      # 摄像头被拔掉/被抢占时给出提示
+                    root.after(0, stream_fail,
+                               "摄像头已经有 4 秒没有新画面，可能被拔出或被其他程序占用。")
+                    return
+                time.sleep(0.01)
+                continue
+            seen = cam["done"]
+            fr = cam["frame"]
+            h, w = fr.shape[:2]
+            sc = min(1.0, CAM_MAX / float(max(h, w)))
+            if sc < 1.0:
+                small = cv2.resize(fr, (max(1, int(round(w * sc))),
+                                        max(1, int(round(h * sc)))),
+                                   interpolation=cv2.INTER_AREA)
+            else:
+                small = fr
+            t0 = time.time()
+            try:
+                O, R = state["remover"].infer(small, cam["strength"])
+            except Exception as e:
+                root.after(0, stream_fail, "推理失败：%s" % (e,))
+                return
+            root.after(0, stream_show, small, O, R, time.time() - t0, fr)
+            last_ok = time.time()
+
+    def stream_show(I, O, R, dt, full):
+        if not cam["run"]:
+            return
+        cam["last_full"] = full               # 留一份原始分辨率，保存时可输出全尺寸结果
+        state.update(I=I, O=O, R=R, styled=None, show_heat=False,
+                     show_cmp=False, from_cam=True)
+        blend["base"] = None
+        show_image("L", I)
+        show_image("R", O)
+        cam["n"] += 1
+        now = time.time()
+        if now - cam["t0"] >= 0.6:
+            cam["fps"] = cam["n"] / (now - cam["t0"])
+            cam["n"], cam["t0"] = 0, now
+        set_status("%d×%d · 摄像头实时" % (I.shape[1], I.shape[0]),
+                   "%.1f fps · 单帧 %.0f ms · 强度 %.2f"
+                   % (cam["fps"], dt * 1000.0, cam["strength"]))
+
+    def start_stream(*_):
+        if state["busy"] or cam["run"]:
+            return
+        set_status(right="正在打开摄像头…")
+        root.update_idletasks()
+        cap, idx = None, 0
+        for i in (cam["idx"], 0, 1, 2):
+            cap = cap_open(i)
+            if cap is not None:
+                idx = i
+                break
+        if cap is None:
+            set_status(right="未检测到摄像头")
+            dialog("打不开摄像头",
+                   "没有找到可用的摄像头，或者它正被其他程序占用"
+                   "（视频会议、相机、直播软件都会占用）。\n\n"
+                   "关掉占用摄像头的程序后重试即可；没有摄像头时，"
+                   "仍然可以用“打开图片”处理照片。")
+            return
+        cam.update(cap=cap, run=True, gen=cam["gen"] + 1, frame=None, done=0,
+                   n=0, t0=time.time(), fps=0.0, idx=idx,
+                   strength=float(s_var.get()), last_full=None)
+        gen = cam["gen"]
+        hide_welcome()
+        state.update(I=None, O=None, R=None, styled=None,
+                     show_heat=False, show_cmp=False, from_cam=False)
+        state["style_token"] += 1
+        blend["base"] = None
+        set_heat_btn(False)
+        set_cmp_btn(False)
+        heat_btn.configure(state="disabled")
+        cmp_btn.configure(state="disabled")
+        reset_view()
+        prog_abort()
+        cam_btn.configure(text="停止", fg_color="#DC2626", hover_color="#B91C1C",
+                          text_color=WHITE, border_width=1, border_color="#DC2626")
+        primary.configure(state="disabled", text="实时预览中")
+        set_styles_enabled(False)
+        threading.Thread(target=grab_loop, args=(cap, gen), daemon=True).start()
+        threading.Thread(target=proc_loop, args=(gen,), daemon=True).start()
+        set_status("摄像头 %d · 实时" % idx, "正在采集…")
+
+    def stop_stream(*_):
+        if not cam["run"]:
+            return
+        cam["run"] = False
+        cam["gen"] += 1                  # 让采集/推理线程立刻退出
+        cam["frame"] = None
+        cam["cap"] = None
+        cam_btn.configure(text="摄像头", fg_color=WHITE, hover_color="#F5F7FA",
+                          text_color=TEXT_MID, border_width=1,
+                          border_color=SECONDARY_BORDER)
+        primary.configure(state="normal", text="开始处理")
+        set_styles_enabled(True)
+        if state["R"] is not None:
+            heat_btn.configure(state="normal")
+            cmp_btn.configure(state="normal")
+            set_status(right="已停止实时预览 · 可保存当前帧或查看反射层")
+        else:
+            set_status(right="已停止实时预览")
+
+    def stream_fail(msg):
+        stop_stream()
+        dialog("实时预览中断", msg)
+
+    def toggle_stream(*_):
+        if cam["run"]:
+            stop_stream()
+        else:
+            start_stream()
 
     # ---------- AppBar ----------
     bar = ctk.CTkFrame(root, fg_color=WHITE, corner_radius=0, height=64)
@@ -1031,6 +1220,7 @@ def run_gui():
 
     def on_slider(v):
         val_var.set("%.2f" % float(v))
+        cam["strength"] = float(v)        # 实时预览中拖动滑杆立刻改变处理强度
 
     ctk.CTkSlider(left_ctrl, from_=0, to=1, number_of_steps=20, width=230, height=16,
                   progress_color=PRIMARY, button_color=PRIMARY,
@@ -1135,7 +1325,13 @@ def run_gui():
             return btn
         return None
 
-    card_head(card_l, "输入", "重置", reset_all)
+    reset_btn = card_head(card_l, "输入", "重置", reset_all)
+    cam_btn = ctk.CTkButton(reset_btn.master, text="摄像头", width=70, height=26,
+                            corner_radius=6, fg_color=WHITE, hover_color="#F5F7FA",
+                            text_color=TEXT_MID, border_width=1,
+                            border_color=SECONDARY_BORDER, font=F(11),
+                            command=toggle_stream)
+    cam_btn.pack(side="right", padx=(0, 6))
     area_l, lab_l = img_area(card_l, "点击打开图片")
     cmp_btn = card_head(card_r, "结果", "对比", toggle_compare)
     area_r, lab_r = img_area(card_r, "处理结果会显示在这里")
@@ -1200,6 +1396,10 @@ def run_gui():
     ctk.CTkButton(welcome_btns, text="打开图片", width=132, height=38, corner_radius=9,
                   fg_color=PRIMARY, hover_color=PRIMARY_HOVER, font=F(13, "bold"),
                   command=open_file).pack(side="left")
+    ctk.CTkButton(welcome_btns, text="打开摄像头", width=118, height=38, corner_radius=9,
+                  fg_color=WHITE, hover_color="#F5F7FA", border_width=1,
+                  border_color=SECONDARY_BORDER, text_color=TEXT_MID, font=F(13),
+                  command=toggle_stream).pack(side="left", padx=(10, 0))
     ctk.CTkButton(welcome_btns, text="取消", width=96, height=38, corner_radius=9,
                   fg_color=WHITE, hover_color="#F5F7FA", border_width=1,
                   border_color=SECONDARY_BORDER, text_color=TEXT_MID, font=F(13),
@@ -1310,6 +1510,12 @@ def run_gui():
         fade(splash, 0.0, 1.0, 220)      # 淡入
         root.after(900, reveal)          # 界面已搭好，海报再停留 0.9s 后淡出
 
+    def on_close():
+        cam["run"] = False               # 关窗口前先让采集/推理线程退出
+        cam["gen"] += 1
+        root.after(60, root.destroy)
+
+    root.protocol("WM_DELETE_WINDOW", on_close)
     root.mainloop()
 
 

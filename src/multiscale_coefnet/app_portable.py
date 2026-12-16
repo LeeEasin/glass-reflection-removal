@@ -456,6 +456,9 @@ def run_gui():
            else "PingFang SC" if sys.platform == "darwin" else "Noto Sans CJK SC")
 
     def F(size, weight="normal"):
+        # CTkFont 只接受整数号数，传小数会让 Tk 报 “expected integer but got -11.5”，
+        # 导致创建到一半的对话框变成空白灰窗，所以这里统一取整
+        size = int(round(float(size)))
         return ctk.CTkFont(family=fam, size=size, weight=weight)
 
     def fade(win, start, end, ms, after=None):

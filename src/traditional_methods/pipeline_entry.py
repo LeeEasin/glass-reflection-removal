@@ -66,11 +66,10 @@ def process(I, strength=0.0):
 def process_safe(I):
     """
     保底档：只做"要么原样输出、要么整体减 1 灰阶"，保证不劣于输入。
-    依据见 src/multiscale_coefnet/safe_shift.py 与开发日志探针65-67：
+    依据见同目录 safe_shift.py 与开发日志探针65-67：
     按 V̂ 减面纱的方向是错的（V̂ 与真实反射负相关 -0.579），
     全局亮度校正才是唯一没有反效果的操作。
     """
-    sys.path.insert(0, os.path.join(os.path.dirname(_HERE), "multiscale_coefnet"))
     from safe_shift import safe_process
     return safe_process(I, ret_info=True)
 

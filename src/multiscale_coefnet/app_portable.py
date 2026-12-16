@@ -30,6 +30,7 @@ def load_deps():
 
 SIGMAS = (2, 4, 8, 16, 32, 64)
 MODEL_NAME = "model_v5c.onnx"
+STRENGTH_REF = 0.7      # 默认档：对应模型完整输出（强度 1.0 约为它的 1.4 倍）
 
 # ---------- 配色（浅色主题） ----------
 BG = "#EEF1F5"        # 窗口底
@@ -416,7 +417,11 @@ class Remover:
         _tick(progress, 0.32)
         Rb, Rt = self.sess.run(None, {"x": x, "basis6": basis[None].astype(np.float32)})
         _tick(progress, 0.86)
-        R = Rb[0].transpose(1, 2, 0) + strength * Rt[0].transpose(1, 2, 0)
+        # 强度按“减去多少估计的反射层”来算：0=原图，0.7=标准档（模型完整输出 Rb+Rt），
+        # 1.0≈标准档的 1.43 倍。原来只缩放 Rt（锐基修正，均值约 2 灰阶），
+        # 拖动滑杆几乎看不出变化。
+        k = max(0.0, float(strength)) / STRENGTH_REF
+        R = (Rb[0].transpose(1, 2, 0) + Rt[0].transpose(1, 2, 0)) * k
         O = np.clip(If - R, 0, 255).astype(np.uint8)
         _tick(progress, 1.0)
         return O, R
@@ -1221,9 +1226,22 @@ def run_gui():
     s_var = tk.DoubleVar(value=0.7)
     val_var = tk.StringVar(value="0.70")
 
+    rerun = {"job": None}
+
+    def auto_reprocess():
+        rerun["job"] = None
+        if state["busy"] or cam["run"] or state["I"] is None or state["O"] is None:
+            return
+        start_process()
+
     def on_slider(v):
         val_var.set("%.2f" % float(v))
         cam["strength"] = float(v)        # 实时预览中拖动滑杆立刻改变处理强度
+        # 当前已有结果时，停止拖动一小会儿后按新强度自动重算，不用再点“开始处理”
+        if state["I"] is not None and state["O"] is not None:
+            if rerun["job"] is not None:
+                root.after_cancel(rerun["job"])
+            rerun["job"] = root.after(350, auto_reprocess)
 
     ctk.CTkSlider(left_ctrl, from_=0, to=1, number_of_steps=20, width=230, height=16,
                   progress_color=PRIMARY, button_color=PRIMARY,
@@ -1235,11 +1253,12 @@ def run_gui():
                   fg_color="transparent", hover_color="#EAF1FE", text_color=PRIMARY,
                   font=F(11), command=lambda: dialog(
                       "去反射强度是什么？",
-                      "它控制去反射的力度，数值越大，反光压得越狠。\n\n"
-                      "0（保守）：几乎不处理，适合本来就很干净的照片，反射可能残留。\n"
-                      "0.7（推荐）：默认值，效果和误伤的平衡最好。\n"
-                      "1.0（强力）：反光压得最狠，但干净的画面也可能被“减多”。\n\n"
-                      "建议：反射明显就调大，画面本来很干净就调小。")).pack(side="left", padx=4)
+                      "它控制从画面里减去多少反射层，数值越大，反光压得越狠。\n\n"
+                      "0（不处理）：保持原图不动。\n"
+                      "0.35（轻柔）：约减去一半估计的反射。\n"
+                      "0.7（推荐）：默认标准力度，即模型完整输出。\n"
+                      "1.0（强力）：约为标准力度的 1.4 倍，反光压得最狠，但画面本来干净时可能被“减多”而偏暗。\n\n"
+                      "建议：反射明显就调大，画面本来很干净就调小；已有结果时拖动会自动重新处理。")).pack(side="left", padx=4)
 
     right_ctrl = ctk.CTkFrame(ctrl, fg_color="transparent")
     right_ctrl.pack(side="right", padx=22, pady=9)

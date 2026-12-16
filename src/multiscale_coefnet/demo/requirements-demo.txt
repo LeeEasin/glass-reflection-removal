@@ -1,21 +1,10 @@
-# Demo 运行所需的最小依赖（在别的电脑上复现时使用）
+# 桌面演示程序（app_portable.py）运行所需的最小依赖
 # 安装：pip install -r requirements-demo.txt
-# torch / torchvision：旧版网页演示 demo_app_v2.py 与训练/评测脚本需要；桌面版 app_portable.py 走 ONNX 推理，不需要它们。
-torch>=2.0
-torchvision>=0.15
-# gradio：旧版网页演示 demo_app_v2.py 的界面框架（桌面版不使用）。
-gradio>=4.44,<7
-# OpenCV（contrib 版）：图像读写、滤波与油画风格（xphoto.oilPainting）；装普通 opencv-python 也能跑，只是油画会退化为 stylization。
-opencv-contrib-python>=4.8,<5
-# NumPy：数组与图像运算的基础库。
-numpy>=1.24,<3
-# tqdm：训练/评测脚本的进度条（桌面版不需要）。
-tqdm
-# Pillow：启动海报与界面图片（CTkImage / ImageTk）的加载与缩放。
-pillow
+customtkinter>=5.2.2            # Tk 界面组件库（窗口、按钮、滑杆）
+onnxruntime>=1.17               # 加载同目录 model_v5c.onnx 做推理（CPU 即可）
+opencv-contrib-python>=4.8,<5   # 图像读写/滤波与油画风格；装普通 opencv-python 时油画自动退化为 stylization
+numpy>=1.24,<3                  # 数组与图像运算
+pillow>=10                      # 启动海报、界面图片（CTkImage / PhotoImage）
 
-# 说明：
-# 1) 若只装了普通 opencv-python（不带 contrib），油画风格会自动退化为 stylization，不会报错；
-# 2) CPU 也能跑，只是单张 1024×1024 的推理会慢几秒；
-# 3) 还需要把 weights/ 下这三个文件一起拷贝：
-#    coefnet_v3.pth（约 47 MB）、coefnet_v5b_corr.pth（约 53 MB）、coefnet_v5c_thin.pth（约 53 MB）
+# 说明：模型文件 model_v5c.onnx 与启动海报 splash.jpg 需与本目录放在一起；
+# 训练、评测与第 6 章实验脚本的依赖见上一级 requirements-train.txt。

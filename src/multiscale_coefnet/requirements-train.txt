@@ -1,0 +1,10 @@
+# 训练、评测（eval_v5c.py）与第 6 章传统方法实验脚本所需依赖
+# 安装：pip install -r requirements-train.txt
+torch>=2.0                      # 训练与推理框架（有 CUDA 时自动使用 GPU）
+torchvision>=0.15               # 训练脚本中的 ResNet18 骨干
+opencv-contrib-python>=4.8,<5   # 图像读写、滤波与引导滤波（ximgproc）
+numpy>=1.24,<3                  # 数组与图像运算
+pillow>=10                      # 少量脚本的图片保存
+tqdm                            # 训练进度条
+
+# 桌面演示程序（demo/app_portable.py）不需要 PyTorch，其依赖见 demo/requirements-demo.txt。

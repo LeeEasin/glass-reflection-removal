@@ -8,6 +8,20 @@
 
 功能：打开图片 → 调节去反射强度 → 去反射 → 可切换 4 种风格 → 保存结果。
 """
+# ============================================================================
+# app_portable.py — “玻璃反射去除与风格转换”免安装桌面 Demo
+# 技术栈：customtkinter（Tk 界面）+ onnxruntime（推理）+ OpenCV/NumPy（图像与风格）。
+# 整体结构（自上而下）：
+#   1. 全局配置与配色（浅色主题色板）          2. 四种风格算子（只依赖 cv2/numpy）
+#   3. Remover：ONNX 会话与去反射推理         4. run_gui：界面、交互、后台线程、摄像头实时
+#   5. run_selftest：无界面自检（打包后验证）   6. __main__：命令行入口
+# 运行方式：
+#   python app_portable.py                     打开窗口
+#   python app_portable.py --selftest 图.jpg   无界面推理自检
+# 打包：见同目录 ReflectionRemover.spec（Windows）/ build_macos.sh + mac spec。
+# 约定：模型 model_v5c.onnx 与启动海报 splash.jpg 必须与脚本（打包后为
+#   sys._MEIPASS）同目录；模型输入为三通道图 + 6 个尺度高斯基，输出反射层系数。
+# ============================================================================
 import os
 import sys
 import time
@@ -21,6 +35,7 @@ np = None
 cv2 = None
 
 
+# 延迟导入 numpy 与 cv2：导入较慢（约 0.9s），放到启动海报显示后再执行；其他函数直接用全局名 np / cv2。
 def load_deps():
     global np, cv2
     if np is None or cv2 is None:
@@ -46,6 +61,7 @@ TEXT_WEAK = "#9CA3AF"
 SECONDARY_BORDER = "#D5DBE3"
 
 
+# 资源根目录：打包后（sys.frozen）取 PyInstaller 临时解压目录 sys._MEIPASS，源码运行取脚本所在目录。
 def base_dir():
     """打包后资源在 sys._MEIPASS，源码运行时在脚本目录"""
     if getattr(sys, "frozen", False):
@@ -58,6 +74,7 @@ MODEL = os.path.join(base_dir(), MODEL_NAME)
 SPLASH_EXTS = ("png", "jpg", "jpeg", "webp", "bmp")
 
 
+# 启动海报路径：在 base_dir 下按 png/jpg/jpeg/webp/bmp 顺序找 splash.*，找不到返回 None（不显示闪屏直接进主界面）。
 def splash_image_path():
     """启动海报：程序目录下的 splash.png / splash.jpg 等，找不到就不显示闪屏"""
     for ext in SPLASH_EXTS:
@@ -68,6 +85,7 @@ def splash_image_path():
 
 
 # ---------------- 风格算子（只依赖 cv2/numpy，和 stage4_fengge 一致） ----------------
+# 简化 XDoG 线稿：|G_σ - G_{kσ}| 为带通响应（平坦区≈0），dead 以下不画线，sharp 控制锐度；返回 0~1 图（1=无线，0=实线）。
 def xdog_lines(gray, sigma=1.0, k=1.6, sharp=14.0, dead=0.02):
     g = gray.astype(np.float64) / 255.0
     g1 = cv2.GaussianBlur(g, (0, 0), sigma)
@@ -117,6 +135,7 @@ def _tick(progress, v):
             pass
 
 
+# 油画风格：优先 OpenCV contrib 的 xphoto.oilPainting(5,7) 并回填 35% 高频细节；若当前 OpenCV 不带 contrib，退化为 cv2.stylization。progress 为 0~1 进度回调。
 def fengge_youhua(img, progress=None):
     if hasattr(cv2, "xphoto") and hasattr(cv2.xphoto, "oilPainting"):
         _tick(progress, 0.10)
@@ -396,7 +415,9 @@ STYLES = [("原图", None), ("油画", fengge_youhua), ("漫画", fengge_manhua)
 
 
 # ---------------- ONNX 推理 ----------------
+# Remover：封装 ONNX Runtime 会话。输入 BGR uint8 图与强度 strength，返回 (去反射结果 uint8, 反射层 R float32)。
 class Remover:
+    # 构造：检查模型文件存在后创建 CPUExecutionProvider 的推理会话；模型缺失时抛 FileNotFoundError（附路径）。
     def __init__(self):
         if not os.path.exists(MODEL):
             raise FileNotFoundError("缺少模型文件：%s" % MODEL)
@@ -427,11 +448,13 @@ class Remover:
         return O, R
 
 
+# 读图（兼容中文路径）：np.fromfile 读字节后 cv2.imdecode，返回 BGR uint8 或 None。
 def read_image(path):
     data = np.fromfile(path, dtype=np.uint8)          # 兼容中文路径
     return cv2.imdecode(data, cv2.IMREAD_COLOR)
 
 
+# 存图（兼容中文路径）：按扩展名 cv2.imencode 再 tofile，避免 cv2.imwrite 在中文路径下静默失败。
 def write_image(path, img):
     ok, buf = cv2.imencode(os.path.splitext(path)[1], img)
     if ok:
@@ -439,6 +462,7 @@ def write_image(path, img):
 
 
 # ---------------- 界面 ----------------
+# 构建并运行整个窗口程序（主线程）。内部按“配色/组件 → 业务回调 → 布局 → 定时器 → mainloop”组织；后台任务通过 root.after 回主线程更新界面。
 def run_gui():
     import tkinter as tk
     from tkinter import filedialog
@@ -460,6 +484,7 @@ def run_gui():
     fam = ("Microsoft YaHei UI" if sys.platform == "win32"
            else "PingFang SC" if sys.platform == "darwin" else "Noto Sans CJK SC")
 
+    # 统一字体构造：CTkFont 的 size 必须是整数，这里先 round 再取整，避免传入小数时 Tk 抛错导致对话框变空白灰窗。
     def F(size, weight="normal"):
         # CTkFont 只接受整数号数，传小数会让 Tk 报 “expected integer but got -11.5”，
         # 导致创建到一半的对话框变成空白灰窗，所以这里统一取整
@@ -470,6 +495,7 @@ def run_gui():
         """窗口淡入淡出：start/end 为 0~1 的不透明度"""
         steps = max(1, int(ms) // 16)
 
+        # 淡入淡出的一步：按 16ms 间隔从 start 线性插到 end 设置窗口透明度，结束后执行 after 回调（如销毁海报）。
         def step(i=0):
             if not win.winfo_exists():
                 return
@@ -528,6 +554,7 @@ def run_gui():
              "show_heat": False, "show_cmp": False, "from_cam": False}
     style_buttons = {}
 
+    # 模态提示框：标题 + 可换行正文 + “知道了”按钮；transient+grab_set 锁住主窗口，操作完成前不可点主界面。
     def dialog(title, body):
         win = ctk.CTkToplevel(root)
         win.title(title)
@@ -544,6 +571,7 @@ def run_gui():
                       fg_color=PRIMARY, hover_color=PRIMARY_HOVER, font=F(12),
                       command=win.destroy).pack(pady=14)
 
+    # 在卡片内创建浅灰圆角图片显示区与居中占位文字标签；用 place 定位避免图片尺寸反过来撑大卡片。返回 (area, lab)。
     def img_area(parent, initial):
         area = ctk.CTkFrame(parent, fg_color=INSET, corner_radius=8)
         area.pack(fill="both", expand=True, padx=14, pady=(0, 14))
@@ -560,9 +588,11 @@ def run_gui():
     blend = {"base": None}          # 风格预览的混合底图（去反射结果）
     drag = {}
 
+    # 按面板名 'L'/'R' 返回 (显示区, 图片标签, state 中保存 CTkImage 的键名)。
     def panel_widgets(panel):
         return (area_l, lab_l, "img_l") if panel == "L" else (area_r, lab_r, "img_r")
 
+    # 计算图片区可用画布尺寸（扣掉 28px 内边距）；窗口还没完成布局（<80px）时返回 380×380 兜底，避免除零/抖动。
     def canvas_size(area):
         root.update_idletasks()
         aw, ah = area.winfo_width() - 28, area.winfo_height() - 28
@@ -586,6 +616,7 @@ def run_gui():
         y0 = max(0, min(int(round(cy - vh / 2)), h - max(1, int(round(vh)))))
         return aw, ah, w, h, fit, vw, vh, dw, dh, cx, cy, x0, y0
 
+    # 绘制单侧画面：按当前缩放/平移从源图裁出可见区域，若在显示风格结果且强度<1 则与去反射底图按比例混合，缩放后包成 CTkImage 贴到标签。注意先把标签切到新图再释放旧 CTkImage，否则 Tk 会报 TclError。
     def draw(panel):
         src = srcs[panel]
         if src is None:
@@ -613,14 +644,17 @@ def run_gui():
         lab.configure(image=img, text="")
         state[key] = img
 
+    # 设置该面板的源图并立即重绘（保留当前缩放/平移状态）。
     def show_image(panel, bgr):
         srcs[panel] = bgr
         draw(panel)
 
+    # 缩放/平移复位：zoom=1、画面中心回到 (0.5,0.5)（整图适配）。panel=None 时两侧都复位。
     def reset_view(panel=None):
         for p in (("L", "R") if panel is None else (panel,)):
             views[p].update(zoom=1.0, cx=0.5, cy=0.5)
 
+    # 滚轮缩放回调工厂：以鼠标位置为锚点，按 1.2 倍每格缩放（限制 1~16 倍），并反推新的画面中心，保证光标下像素不漂移。
     def on_wheel(panel):
         def handler(e):
             if srcs[panel] is None:
@@ -640,12 +674,14 @@ def run_gui():
             draw(panel)
         return handler
 
+    # 左键按下回调工厂：有图时记录拖动起点（相对标签坐标），供 on_move 计算位移。
     def on_press(panel):
         def handler(e):
             if srcs[panel] is not None:
                 drag[panel] = (e.x, e.y)
         return handler
 
+    # 左键拖动回调工厂：把鼠标位移除以当前 fit 比例换算成原图像素位移，更新归一化中心并重绘。
     def on_move(panel):
         def handler(e):
             if panel not in drag or srcs[panel] is None:
@@ -659,11 +695,13 @@ def run_gui():
             draw(panel)
         return handler
 
+    # 左键松开回调工厂：清除该面板的拖动状态。
     def on_release(panel):
         def handler(e):
             drag.pop(panel, None)
         return handler
 
+    # 双击回调工厂：复位该面板的缩放/平移并重绘。
     def on_double(panel):
         def handler(e):
             if srcs[panel] is None:
@@ -683,6 +721,7 @@ def run_gui():
         state[key] = ph
 
     # ---------- 状态栏 ----------
+    # 更新底部状态栏左侧（文件名/尺寸/实时模式）与右侧（就绪、耗时、fps、提示）文字；传 None 表示不改该侧。
     def set_status(left=None, right=None):
         if left is not None:
             left_var.set(left)
@@ -690,6 +729,7 @@ def run_gui():
             right_var.set(right)
 
     # ---------- 业务 ----------
+    # 选择图片文件：先停掉摄像头实时预览→读图→重置状态与视图→左面板显示原图、右面板提示“开始处理”，并清空热图/对比状态。
     def open_file(*_):
         if state["busy"]:
             return
@@ -719,6 +759,7 @@ def run_gui():
                    "就绪")
         primary.configure(state="normal")
 
+    # 去反射后台线程：首次调用才加载 Remover（约 1s）；按 strength 推理并把进度（0~1）映射到总进度条的 0~55%；完成后回主线程 done()。
     def worker(strength):
         try:
             if state["remover"] is None:
@@ -731,6 +772,7 @@ def run_gui():
         except Exception as e:
             root.after(0, failed, str(e))
 
+    # 开始处理：检查忙碌与图片存在→禁用按钮并显示进度条→启动 worker 线程（强度取滑杆当前值）。
     def start_process(*_):
         if state["busy"] or cam["run"]:
             return
@@ -744,6 +786,7 @@ def run_gui():
         set_status(right="正在处理…")
         threading.Thread(target=worker, args=(float(s_var.get()),), daemon=True).start()
 
+    # 处理完成回调（主线程）：写回结果与反射层、复位热图/对比状态、启用按钮、右面板显示结果，状态栏显示耗时/强度/反射均值；若当前选了风格则继续走风格阶段（进度条后半段），否则收掉进度条。
     def done(O, R, dt):
         state.update(O=O, R=R, styled=None, busy=False, show_heat=False,
                      show_cmp=False, from_cam=False)
@@ -764,6 +807,7 @@ def run_gui():
         else:
             prog_finish()
 
+    # 处理失败回调：恢复按钮与进度条，状态栏提示“处理失败”并弹错误框。
     def failed(msg):
         state["busy"] = False
         prog_abort()
@@ -771,6 +815,7 @@ def run_gui():
         set_status(right="处理失败")
         dialog("处理失败", msg)
 
+    # 应用风格：未处理时提示先点“开始处理”；“原图”直接显示去反射结果；其他风格开后台线程执行算子，style_token 用于丢弃被新选择取代的过期任务，进度从 offset 到 1。
     def apply_style_now(name, offset=0.0):
         if state["O"] is None:
             set_status(right="先点“开始处理”，再切换风格")
@@ -790,6 +835,7 @@ def run_gui():
         prog_show(reset=(offset <= 0.0))
         span = 1.0 - offset
 
+        # 风格后台线程：执行风格算子（带 0~1 progress 回调，映射到进度条 offset~100%），结果回到 style_done。
         def work():
             try:
                 out = fn(base, progress=lambda v: prog_cb(offset + v * span))
@@ -799,6 +845,7 @@ def run_gui():
 
         threading.Thread(target=work, daemon=True).start()
 
+    # 风格完成回调：token 过期则丢弃；保存风格图、把去反射结果设为混合底图、右面板显示并更新状态栏。
     def style_done(token, name, out):
         if token != state["style_token"]:
             return                                   # 已被更新的选择取代
@@ -808,6 +855,7 @@ def run_gui():
         prog_finish()
         set_status(right="已应用风格：%s" % name)
 
+    # 风格失败回调：token 过期则忽略；收进度条并弹错误框。
     def style_failed(token, msg):
         if token != state["style_token"]:
             return
@@ -829,6 +877,7 @@ def run_gui():
         if apply:
             apply_style_now(name)
 
+    # 点击风格按钮：先退出反射层热图与对比视图（两者互斥），再切换到目标风格并立即应用。
     def choose_style(name):
         if state["show_heat"]:
             toggle_heat()               # 先退回结果视图，再套用风格
@@ -837,6 +886,7 @@ def run_gui():
             set_cmp_btn(False)
         set_style(name, apply=True)
 
+    # 重置全部状态：停摄像头、清空图像/结果/路径与热图/对比标志、禁用辅助按钮、复位视图与风格强度、重新显示欢迎卡片。
     def reset_all():
         if state["busy"]:
             return
@@ -857,6 +907,7 @@ def run_gui():
         show_welcome()                      # 回到未打开图片时的海报背景
         set_status("未打开图片", "就绪")
 
+    # “对比”按钮样式切换：on=True 蓝底白字表示正在看原图，False 恢复普通态。
     def set_cmp_btn(on):
         if on:
             cmp_btn.configure(fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
@@ -865,6 +916,7 @@ def run_gui():
             cmp_btn.configure(fg_color="transparent", hover_color="#F3F5F8",
                               text_color=TEXT_MID, border_width=0)
 
+    # 点击式对比切换：未处理时提示；开→右面板显示原图并高亮按钮（若热图开着先关热图），关→恢复结果视图。
     def toggle_compare():
         if state["O"] is None:
             set_status(right="先点“开始处理”，再对比原图")
@@ -891,12 +943,14 @@ def run_gui():
         g = np.clip(mag / vmax * 255.0, 0, 255).astype(np.uint8)
         return cv2.applyColorMap(g, cv2.COLORMAP_INFERNO)
 
+    # 恢复右面板到结果画面：有风格结果则显示风格图并把去反射结果作为强度混合底图，否则显示去反射结果。
     def show_result_view():
         cur = state["styled"] if state["styled"] is not None else state["O"]
         if cur is not None:
             blend["base"] = state["O"] if state["styled"] is not None else None
             show_image("R", cur)
 
+    # “反射层 / 看结果”按钮文字与激活样式切换。
     def set_heat_btn(on):
         if on:
             heat_btn.configure(text="看结果", fg_color=PRIMARY, hover_color=PRIMARY_HOVER,
@@ -906,6 +960,7 @@ def run_gui():
                                text_color=TEXT_MID, border_width=1,
                                border_color=SECONDARY_BORDER)
 
+    # 点击切换反射层热图：与对比互斥；开→右面板显示 heat_bgr() 热图并改按钮为“看结果”，关→恢复结果视图。
     def toggle_heat():
         if state["R"] is None:
             set_status(right="先点“开始处理”，再查看反射层")
@@ -924,6 +979,7 @@ def run_gui():
             set_heat_btn(False)
             set_status(right="已恢复结果视图")
 
+    # 保存结果：无结果时提示；按当前风格强度混合后写出（PNG/JPG）；若是摄像头帧且风格为原图，则用缓存的全分辨率帧重新推理一遍再保存。
     def save_result(*_):
         cur = state["styled"] if state["styled"] is not None else state["O"]
         if cur is None:
@@ -960,6 +1016,7 @@ def run_gui():
            "n": 0, "t0": 0.0, "fps": 0.0, "strength": 0.7, "idx": 0,
            "last_full": None}
 
+    # 统一启用/禁用风格按钮组：实时预览期间禁用，停止后恢复。
     def set_styles_enabled(on):
         for b in style_buttons.values():
             b.configure(state=("normal" if on else "disabled"))
@@ -986,6 +1043,7 @@ def run_gui():
             cap.release()
         return None
 
+    # 摄像头采集线程：循环 cap.read()，覆盖式只保留最新一帧（处理慢时自动丢帧）；gen 变化或 run=False 时退出并在 finally 释放设备。
     def grab_loop(cap, gen):
         try:
             while cam["run"] and cam["gen"] == gen:
@@ -1001,6 +1059,7 @@ def run_gui():
             except Exception:
                 pass
 
+    # 实时推理线程：懒加载模型，取最新帧缩到最长边 CAM_MAX(512) 内推理，结果经 root.after 交给 stream_show；超过 4 秒没有新帧则判定摄像头中断。
     def proc_loop(gen):
         seen = -1
         last_ok = time.time()
@@ -1037,6 +1096,7 @@ def run_gui():
             root.after(0, stream_show, small, O, R, time.time() - t0, fr)
             last_ok = time.time()
 
+    # 实时画面刷新（主线程）：更新输入/结果/反射层状态与左右面板，统计 0.6s 窗口的滚动 FPS，状态栏显示尺寸、帧率、单帧耗时与当前强度。
     def stream_show(I, O, R, dt, full):
         if not cam["run"]:
             return
@@ -1055,6 +1115,7 @@ def run_gui():
                    "%.1f fps · 单帧 %.0f ms · 强度 %.2f"
                    % (cam["fps"], dt * 1000.0, cam["strength"]))
 
+    # 打开摄像头并启动实时模式：依次尝试已记录设备号与 0/1/2；成功后隐藏欢迎卡片、重置旧结果与按钮、把界面切到“实时预览中”，启动采集与推理两个守护线程。
     def start_stream(*_):
         if state["busy"] or cam["run"]:
             return
@@ -1097,6 +1158,7 @@ def run_gui():
         threading.Thread(target=proc_loop, args=(gen,), daemon=True).start()
         set_status("摄像头 %d · 实时" % idx, "正在采集…")
 
+    # 停止实时预览：清 run 标志并递增 gen 让两个线程退出；恢复按钮/风格组，保留最后一帧供保存、看反射层或对比。
     def stop_stream(*_):
         if not cam["run"]:
             return
@@ -1116,10 +1178,12 @@ def run_gui():
         else:
             set_status(right="已停止实时预览")
 
+    # 实时预览异常处理：先停止流再弹“实时预览中断”提示。
     def stream_fail(msg):
         stop_stream()
         dialog("实时预览中断", msg)
 
+    # “摄像头”按钮入口：正在预览则停止，否则启动。
     def toggle_stream(*_):
         if cam["run"]:
             stop_stream()
@@ -1164,6 +1228,7 @@ def run_gui():
 
     prog = {"value": 0.0, "target": 0.0, "job": None, "gen": 0}
 
+    # 进度条动画节拍：每 80ms 将显示值向目标值平滑逼近（差值 22% 或至少 0.006），让进度看起来连续而非跳变。
     def prog_tick():
         v, t = prog["value"], prog["target"]
         if v < t:
@@ -1172,6 +1237,7 @@ def run_gui():
             progress.set(v)
         prog["job"] = root.after(80, prog_tick)
 
+    # 显示进度条并启动节拍定时器；reset=True 时清零当前值与目标值（每次任务开始用）。
     def prog_show(reset=True):
         prog["gen"] += 1                  # 让上一次的延迟隐藏失效
         if reset:
@@ -1186,6 +1252,7 @@ def run_gui():
         """推进目标进度（只增不减，避免阶段回退时进度条倒着走）"""
         prog["target"] = max(prog["target"], min(float(v), 1.0))
 
+    # 结束进度：取消节拍、设到 100%，延迟 180ms 后隐藏并清零；若期间又开了新任务（gen 变化）则放弃隐藏。
     def prog_finish():
         if prog["job"] is not None:
             root.after_cancel(prog["job"])
@@ -1228,12 +1295,14 @@ def run_gui():
 
     rerun = {"job": None}
 
+    # 防抖到期后的自动重算：忙碌、实时预览中或无图/无结果时跳过，否则重新调用 start_process。
     def auto_reprocess():
         rerun["job"] = None
         if state["busy"] or cam["run"] or state["I"] is None or state["O"] is None:
             return
         start_process()
 
+    # 去反射强度滑杆回调：更新数值显示与实时预览用的强度；若已有处理结果，350ms 防抖后自动按新强度重新处理。
     def on_slider(v):
         val_var.set("%.2f" % float(v))
         cam["strength"] = float(v)        # 实时预览中拖动滑杆立刻改变处理强度
@@ -1298,6 +1367,7 @@ def run_gui():
     alpha_var = tk.DoubleVar(value=1.0)
     alpha_val = tk.StringVar(value="100%")
 
+    # 风格强度滑杆回调：更新 style_alpha 与百分比显示；有风格底图时立即重绘右面板实现实时预览。
     def on_alpha(v):
         state["style_alpha"] = float(v)
         alpha_val.set("%d%%" % int(round(float(v) * 100)))
@@ -1333,6 +1403,7 @@ def run_gui():
                           border_width=1, border_color=BORDER)
     card_r.grid(row=0, column=2, sticky="nsew", padx=(0, 34), pady=24)
 
+    # 构造卡片标题栏：圆点 + 粗体标题 + 可选右侧操作按钮；返回按钮对象（None 表示没有按钮），便于外部再加按钮。
     def card_head(card, title, action_text, action_cmd):
         head = ctk.CTkFrame(card, fg_color="transparent")
         head.pack(fill="x", padx=14, pady=(12, 8))
@@ -1369,6 +1440,7 @@ def run_gui():
     # 按钮的点击行为由 command 触发：CTkButton 的事件绑在内部画布上，
     # 在外层控件上 bind 按住/松开并不可靠。
 
+    # 左面板点击处理：尚未打开图片时等效于“打开图片”，已有图时开始拖动平移。
     def click_left(e):
         if state["I"] is None:
             open_file()
@@ -1390,12 +1462,14 @@ def run_gui():
 
     resize_job = {"id": None}
 
+    # 窗口尺寸变化后的重绘：对两侧已有源图的面板重新执行 draw（由 on_area_resize 防抖触发）。
     def replay():
         resize_job["id"] = None
         for p in ("L", "R"):
             if srcs[p] is not None:
                 draw(p)
 
+    # 面板尺寸变化事件：重置 120ms 防抖定时器，停止拖动窗口后再重绘，避免频繁贴图卡顿。
     def on_area_resize(e):
         if resize_job["id"] is not None:
             root.after_cancel(resize_job["id"])
@@ -1431,6 +1505,7 @@ def run_gui():
     WELCOME_ALPHA = 0.14          # 海报不透明度：只做淡淡的底纹，不抢控件
     BACKDROP_ZOOM = 1.55          # 底图放大倍数：只露卡片四周的边框，取画面中段更有辨识度
 
+    # 渲染常驻底纹：读取启动海报，按 cover 方式放大 1.55 倍铺满内容区并裁中段，混合不透明度 0.14 后贴到底层背景标签；布局未就绪时 60ms 后重试（最多 100 次）。
     def render_backdrop(*_):
         backdrop_state["job"] = None
         p = splash_image_path()
@@ -1465,11 +1540,13 @@ def run_gui():
         backdrop_bg.configure(image=photo)
         backdrop_state["photo"] = photo
 
+    # 防抖调度底纹重绘（取消上一次未执行的任务，delay 后重新渲染）。
     def schedule_backdrop_render(delay=160):
         if backdrop_state["job"] is not None:
             root.after_cancel(backdrop_state["job"])
         backdrop_state["job"] = root.after(delay, render_backdrop)
 
+    # 显示居中的欢迎卡片（仅当还没有图片时）：提供“打开图片 / 打开摄像头 / 取消”入口。
     def show_welcome():
         if state["I"] is not None:
             return
@@ -1477,12 +1554,14 @@ def run_gui():
         welcome_card.lift()
         backdrop_state["shown"] = True
 
+    # 隐藏欢迎卡片（打开图片或开始实时预览时调用）。
     def hide_welcome():
         if not backdrop_state["shown"]:
             return
         backdrop_state["shown"] = False
         welcome_card.place_forget()
 
+    # 内容区尺寸变化事件：重新调度底纹渲染以适配新窗口大小。
     def on_body_resize(e):
         schedule_backdrop_render()
 
@@ -1507,6 +1586,7 @@ def run_gui():
                  anchor="e").pack(side="right", padx=18)
 
     # 内容区最大宽度 1200，居中
+    # 主窗口尺寸变化：把内容区水平内边距设为 max(16, (宽-1200)//2)，即内容最大宽 1200 并居中。
     def on_resize(ev):
         if ev.widget is root:
             pad = max(16, (ev.width - 1200) // 2)
@@ -1522,6 +1602,7 @@ def run_gui():
         root.lift()
         root.focus_force()
     else:
+        # 启动流程收尾：显示并置顶主窗口、抢夺焦点，然后让启动海报淡出并销毁。
         def reveal():
             root.deiconify()
             root.lift()
@@ -1532,6 +1613,7 @@ def run_gui():
         fade(splash, 0.0, 1.0, 220)      # 淡入
         root.after(900, reveal)          # 界面已搭好，海报再停留 0.9s 后淡出
 
+    # 关闭窗口：先置 run=False 与 gen+1 让摄像头线程尽快退出，再延迟 60ms 销毁窗口。
     def on_close():
         cam["run"] = False               # 关窗口前先让采集/推理线程退出
         cam["gen"] += 1
@@ -1546,6 +1628,7 @@ def run_selftest(path):
     import tempfile
     logp = os.path.join(tempfile.gettempdir(), "reflection_selftest.log")
 
+    # 自检日志：同时 print（控制台调试用）并追加写入系统临时目录 reflection_selftest.log（窗口版 exe 没有 stdout）。
     def log(s):
         try:
             print(s, flush=True)

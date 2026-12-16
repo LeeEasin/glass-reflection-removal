@@ -1,11 +1,17 @@
 # Demo 运行所需的最小依赖（在别的电脑上复现时使用）
 # 安装：pip install -r requirements-demo.txt
+# torch / torchvision：旧版网页演示 demo_app_v2.py 与训练/评测脚本需要；桌面版 app_portable.py 走 ONNX 推理，不需要它们。
 torch>=2.0
 torchvision>=0.15
+# gradio：旧版网页演示 demo_app_v2.py 的界面框架（桌面版不使用）。
 gradio>=4.44,<7
+# OpenCV（contrib 版）：图像读写、滤波与油画风格（xphoto.oilPainting）；装普通 opencv-python 也能跑，只是油画会退化为 stylization。
 opencv-contrib-python>=4.8,<5
+# NumPy：数组与图像运算的基础库。
 numpy>=1.24,<3
+# tqdm：训练/评测脚本的进度条（桌面版不需要）。
 tqdm
+# Pillow：启动海报与界面图片（CTkImage / ImageTk）的加载与缩放。
 pillow
 
 # 说明：

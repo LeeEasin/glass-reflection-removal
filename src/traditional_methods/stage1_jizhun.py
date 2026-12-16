@@ -7,6 +7,18 @@
 # 解法叫半二次分裂：引入辅助变量 (H,V) 近似梯度，然后两步轮流做
 #   第1步 (H,V)：闭式阈值收缩（论文式12）
 #   第2步 T：用 Adam 梯度下降走固定步数（论文式9、10）
+# ----------------------------------------------------------------------------
+# 接口与参数：
+#   输入：img 为 BGR uint8（H×W×3，也可传灰度）；lam 为 L0 梯度稀疏权重 λ，
+#         越大越平滑（会把更多弱梯度当“反光/噪声”擦掉）。
+#   输出：laplacian_l0 返回 (复原图 uint8, 外循环轮数 n_out)；n_out 由 β 增长次数决定。
+#   参数：β 从 2λ 起每轮乘 KAPPA(2) 直到 BETAMAX(1e5)；每轮内层用 100 步 Adam(α=0.001)。
+#   两个 T 子问题求解器：
+#     - solve_T_fft   频域闭式解（默认，快约百倍，带 eps_pix 像素保真项防色调漂移）；
+#     - solve_T       原始 Adam 迭代版（慢，仅供对照与审计）。
+#   调用关系：stage2_zishiying 复用其差分/拉普拉斯算子与求解器；stage4_fengge
+#             的 make_Mprime 会调 laplacian_l0 得到全局版结果做分歧图。
+# ----------------------------------------------------------------------------
 import cv2
 import numpy as np
 from tools import read_img, save_img, calc_psnr, calc_ssim
@@ -26,29 +38,34 @@ KERNEL_LAP = np.array([[0, 1, 0],
                        [0, 1, 0]], np.float64)
 
 
+# x 方向前向差分算子（循环边界）：S[:,1:]-S[:,:-1]，末列绕回第 0 列，对应 MATLAB diff+wrap。
 def grad_x(S):
     # x 方向前向差分，边界用循环接法（和 MATLAB 的 diff+wrap 一样）
     return np.concatenate([S[:, 1:, :] - S[:, :-1, :],
                            S[:, 0:1, :] - S[:, -1:, :]], axis=1)
 
 
+# y 方向前向差分算子（循环边界）：与 grad_x 对称，沿行方向。
 def grad_y(S):
     # y 方向前向差分，同样循环边界
     return np.concatenate([S[1:, :, :] - S[:-1, :, :],
                            S[0:1, :, :] - S[-1:, :, :]], axis=0)
 
 
+# grad_x 的伴随（转置）算子，梯度回传/正规方程用，对应 MATLAB 的 nabla_t。
 def grad_x_t(G):
     # 差分算子的转置（伴随），对应 MATLAB 里 nabla_t 那两行
     return np.concatenate([G[:, -1:, :] - G[:, 0:1, :],
                            -(G[:, 1:, :] - G[:, :-1, :])], axis=1)
 
 
+# grad_y 的伴随（转置）算子。
 def grad_y_t(G):
     return np.concatenate([G[-1:, :, :] - G[0:1, :, :],
                            -(G[1:, :, :] - G[:-1, :, :])], axis=0)
 
 
+# 周期边界拉普拉斯：上下左右四邻居之和减去 4 倍自身（roll 实现 BORDER_WRAP）。
 def lap(S):
     # 循环边界的拉普拉斯：上下左右四个移位相加再减4倍自己
     # 注意：这是周期卷积，和官方 MATLAB 的 conv2(f3,'same')（零填充）不一样，
@@ -115,6 +132,7 @@ def laplacian_l0_official(img, lam, kappa=KAPPA):
     return (S * 255).astype(np.uint8), n_out
 
 
+# Adam 求解 T 子问题：每步算梯度 g=2Lᵀ(LT-LY)+2β∇ᵀ(∇T-G)，再做偏差校正后的 Adam 更新；返回 T（float 0~1）。
 def solve_T(I, H, V, beta, adam_it=ADAM_IT):
     # T 子问题：梯度 = 2*L^T(L(T)-L(Y)) + 2*beta*grad^T(grad T - G)，论文式(10)
     # 和 MATLAB 一样，I 的拉普拉斯只算一次，循环里只算 S 的
@@ -139,6 +157,7 @@ def solve_T(I, H, V, beta, adam_it=ADAM_IT):
     return S
 
 
+# FFT 闭式求解 T 子问题：频域逐点除法替代 100 步 Adam；eps_pix>0 时加入 ‖T-I‖² 保真项压住平坦区色调漂移。返回 float 图（0~1）。
 def solve_T_fft(I, H, V, beta, eps_pix=0.0):
     # T 子问题的频域闭式解：把 100 步 Adam 换成一次 FFT 求解，快约一百倍
     # 推导：循环边界下 拉普拉斯/差分 在傅里叶域都是逐点乘子，正规方程可以直接除
@@ -171,6 +190,7 @@ def solve_T_fft(I, H, V, beta, eps_pix=0.0):
 solve_T_fft.cache = {}
 
 
+# Laplacian L0 主入口：半二次分裂交替求 (H,V) 闭式阈值与 T 子问题，β 递增到 BETAMAX 后返回 (uint8 结果, 轮数)。
 def laplacian_l0(img, lam, solver="fft", eps_pix=0.0):
     # 主函数，对应 MATLAB 的 Laplacian_l0(Im, lambda, kappa)
     S = img.astype(np.float64) / 255.0

@@ -12,10 +12,12 @@
 """
 from PyInstaller.utils.hooks import collect_all
 
+# datas：模型与启动海报直接放进 .app 的资源根目录，应用启动时从 base_dir()（_MEIPASS）读取。
 datas = [('model_v5c.onnx', '.'), ('splash.jpg', '.')]
 binaries = []
 hiddenimports = []
 
+# 循环收集 onnxruntime 与 customtkinter 的全部二进制、数据与隐式导入；mac 版本无需手工补 Tcl/Tk（python.org 版 Python 可被 PyInstaller 自动收集）。
 for _pkg in ('onnxruntime', 'customtkinter'):
     _d, _b, _h = collect_all(_pkg)
     datas += _d
@@ -33,11 +35,13 @@ a = Analysis(
     hooksconfig={},
     runtime_hooks=[],
     excludes=[],
+    # noarchive=False：字节码打进 PYZ；optimize=0 不做额外优化，便于定位问题。
     noarchive=False,
     optimize=0,
 )
 pyz = PYZ(a.pure)
 
+# EXE：生成 Mach-O 可执行入口（exclude_binaries=True 由 COLLECT 收集成 .app 内容目录）。upx=False：macOS 下不使用 UPX 压缩（易触发签名/加载问题）。
 exe = EXE(
     pyz,
     a.scripts,
@@ -56,6 +60,7 @@ exe = EXE(
     entitlements_file=None,
 )
 
+# COLLECT：汇总二进制与资源到 .app 的 Contents 目录（内部名用 ASCII 的 ReflectionRemover，改名交给 build_macos.sh）。
 coll = COLLECT(
     exe,
     a.binaries,
@@ -66,6 +71,7 @@ coll = COLLECT(
     name='ReflectionRemover',
 )
 
+# BUNDLE：把 COLLECT 的结果包成 macOS 应用包；bundle_identifier 为课程演示用的固定标识，icon=None 使用默认图标。
 app = BUNDLE(
     coll,
     name='ReflectionRemover.app',

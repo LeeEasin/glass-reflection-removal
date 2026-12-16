@@ -4,6 +4,15 @@
 #   （开运算去掉比核小的亮 bump=面纱，保留比核宽的大尺度背景如天空渐变）
 #   面纱 veil = L - base；去掉它 T = I - veil*strength = base + 高频H
 # 不需要反光掩膜（手工M在面纱区≈0，用不了），这是它相对探针13的关键区别
+# ----------------------------------------------------------------------------
+# 方案A（零训练、纯传统）：低频面纱分离。
+# 核心参数：sigma=16（低频尺度，GaussianBlur 的大小）、ksize=61（开运算核，
+#   必须大于面纱亮斑的宽度才会把它去掉）、strength=1.0（减去面纱的比例）。
+# 输出：去面纱图 T = clip(I - max(L - base, 0) * strength, 0, 255)。
+# 数据路径：val_300 弱/强各 6 张（强子集按 |I-T| 能量降序取前 6 张），
+#   结果图写到 结果/方案A面纱/，主脚本打印每张与平均 PSNR。
+# 说明：本文件路径写死为课程实验环境；复现时请改 BL/GT/OUT 三个常量。
+# ----------------------------------------------------------------------------
 import os
 import numpy as np
 import cv2
@@ -15,6 +24,7 @@ OUT = r"D:\数字图像处理大作业\反射去除\结果\方案A面纱"
 os.makedirs(OUT, exist_ok=True)
 
 
+# 低频面纱分离：L=GaussianBlur(I,σ)；base=对 L 逐通道做椭圆核开运算（去掉比核窄的亮斑）；veil=max(L-base,0)；返回 clip(I-veil*strength) 的 uint8 图。
 def qu_miansha(I, sigma=16, ksize=61, strength=1.0):
     I = I.astype(np.float64)
     L = cv2.GaussianBlur(I, (0, 0), sigma)
@@ -29,6 +39,7 @@ def qu_miansha(I, sigma=16, ksize=61, strength=1.0):
     return np.clip(T, 0, 255).astype(np.uint8)
 
 
+# 按 |I-T| 平均绝对误差（反射强度）从大到小取前 k 个文件名，得到强反光子集。
 def strong_subset(names, k=6):
     e = []
     for nm in names:

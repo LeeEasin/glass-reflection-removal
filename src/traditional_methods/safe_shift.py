@@ -14,6 +14,20 @@
   python safe_shift.py --fit     # 在训练集上拟合，保存系数到 weights/c_model.npz
   python safe_shift.py --eval    # 在 val_300 上评测，和输入基线对比
 """
+# ----------------------------------------------------------------------------
+# 模块结构：
+#   features(I)      6 维全局特征：亮度均值、亮度标准差、暗通道 p5、暗通道均值、
+#                    饱和度均值、平均梯度（顺序固定，训练/推理必须一致）。
+#   fit()            训练集随机抽 N_FIT=600 张，拟合岭回归 c = mean(I)-mean(T)，
+#                    特征标准化后闭式求解，系数存 weights/c_model.npz（mu/sd/w/b）。
+#   predict_c(I)     读 NPZ 预测该图适合整体平移的灰阶数 c。
+#   safe_process(I)  若 c>THRESH(2.0) 则整图减固定 AMOUNT=1.0 灰阶，否则原样返回；
+#                    ret_info=True 时多返回 {c_pred, acted}。
+#   evaluate()       val_300 全量评测（四周裁 CROP=4），打印并写 结果/审计/safe_shift_eval.txt。
+# 依赖：numpy / cv2 与同目录 weights/c_model.npz；不依赖 coefnet 网络或 torch。
+# 适用场景：传统方法管线的兜底分支——保证结果不劣于输入基线（依据：按 V̂ 减面纱
+#   与真实反射负相关，全局小幅平移是唯一无副作用的操作）。
+# ----------------------------------------------------------------------------
 import os
 import argparse
 import numpy as np
@@ -53,6 +67,7 @@ def psnr(sse, n):
     return 10.0 * np.log10(255.0 * 255.0 * n / sse)
 
 
+# 提取 6 维全局特征（输入 BGR uint8）：[亮度均值, 亮度标准差, 暗通道 p5, 暗通道均值, 饱和度均值, 平均梯度]，返回 float64 向量。
 def features(I):
     """6 个只用输入图就能算的全局统计量（和探针保持完全一致）"""
     g = cv2.cvtColor(I, cv2.COLOR_BGR2GRAY).astype(np.float32)
@@ -70,6 +85,7 @@ def features(I):
     ], dtype=np.float64)
 
 
+# 训练集上拟合保底档回归：随机抽 600 张，按官方协议裁边 4px，标准化后用岭回归(λ=1)闭式解求 w、b 并存到 weights/c_model.npz；打印训练内相关与 MAE。
 def fit():
     """在训练集上拟合 c = mean(I) - mean(T)"""
     files = sorted(f for f in os.listdir(TIN) if f.lower().endswith((".jpg", ".png")))
@@ -103,6 +119,7 @@ def fit():
     print(f"系数已保存到 {NPZ}")
 
 
+# 懒加载 NPZ 系数 (mu, sd, w, b)，缓存到模块级 _model。
 def _load():
     global _model
     if _model is None:
@@ -111,12 +128,14 @@ def _load():
     return _model
 
 
+# 预测该图应整体平移的灰阶数 c（float）。
 def predict_c(I):
     """预测这张图该减多少灰阶"""
     mu, sd, w, b = _load()
     return float(((features(I) - mu) / sd) @ w + b)
 
 
+# 保底处理：c>2.0 时整图减 1.0 灰阶并置 acted=1，否则原样复制并 acted=0；返回 uint8 图（可选附带信息字典）。
 def safe_process(I, ret_info=False):
     """
     保底处理：要么原样返回，要么整体减 AMOUNT 灰阶。
@@ -134,6 +153,7 @@ def safe_process(I, ret_info=False):
     return O
 
 
+# 在 val_300 上逐张清理并计算输入基线/保底输出的 PSNR 与差值，打印整体与强/弱档（基线<24dB 为强档）统计，并写入审计文件。
 def evaluate():
     """在 val_300 全量上评测，输出与基线的对比"""
     files = sorted(f for f in os.listdir(VIN) if f.lower().endswith((".jpg", ".png")))

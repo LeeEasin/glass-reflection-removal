@@ -10,6 +10,16 @@
 #   给 L1 做均值/仿射补偿后（结果/审计/fuse_fair.txt），e2 从 0.08~0.15 掉到 0.003~0.006，
 #   远低于 t=0.03 与 tau2=0.2395 → 融合退化为 route1、硬路由恒不触发。
 #   因此本脚本的 raw 数字不能当作"路线1+2 融合"的公平结论。
+# ----------------------------------------------------------------------------
+# 函数说明：
+#   route1(I)        路线1 主干：解析门控自适应 L0 + 修复三步。
+#   fuse(I, t=0.03)  逐像素融合：w=clip((blur(|L2|)-t)/t,0,1)，
+#                    T = w*L1 + (1-w)*route1；返回 (uint8 结果, 权重图 m)。
+#   calib_tau2(n)    在训练集上标定硬路由阈值 tau2（e2>tau2 时整图换 L1）。
+# 输出：打印 weak/strong 子集三档 PSNR，并把拼图存到 结果/路线对比/fuse_*.png。
+# 注意：顶部 LAM=800、THR=0.02 是探针扫描后选定的配置；
+#   文件头“公平性警告”说明 raw 数字受 L1 偏暗影响，不能当作公平融合结论。
+# ----------------------------------------------------------------------------
 import os
 import sys
 sys.path.insert(0, r"D:\数字图像处理大作业\反射去除\src\traditional_methods")
@@ -32,12 +42,14 @@ LAM = 800.0
 THR = 0.02
 
 
+# 路线1：make_M → 自适应 L0(lam=0.001, gate=0.05, eps_pix=0.1) → xiufu，返回 uint8 结果。
 def route1(I):
     M = make_M(I)
     s2, _ = laplacian_l0_zishiying(I, 0.001, M, 1.0, eps_pix=0.1, gate=0.05)
     return xiufu(s2, M)
 
 
+# 逐像素融合：用 route2 的反射层 L2 幅值（4px 高斯平滑）线性拉伸成权重 w，在 L1 与 route1 间加权；返回 (uint8 融合图, 平滑后的幅值图 m)。
 def fuse(I, t=0.03):
     R1 = route1(I).astype(np.float64)
     L1, L2 = relsmo(I, lam=LAM, thr=THR)
@@ -48,6 +60,7 @@ def fuse(I, t=0.03):
     return np.clip(T, 0, 255).astype(np.uint8), m
 
 
+# 硬路由阈值标定：训练集抽 n 张，算 e2=mean|L2|/255 与真值能量 e_gt（上四分位为正类），在 e2 的 50~95 分位候选里选准确率最高者；返回 (tau2, 准确率)。
 def calib_tau2(n=200):
     # 硬路由阈值：训练集上 e2=mean|L2| 对标真值分组（上四分位=有面纱组）
     # 注意：正类只占 25%，"全预测负类"的准确率就是 75%；实测 0.73 低于它，

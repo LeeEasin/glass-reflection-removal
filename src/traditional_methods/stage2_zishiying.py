@@ -3,11 +3,23 @@
 #       依据：反光通常比背景糊（再模糊一次变化小的边缘更像反光）、反光边缘更弱
 #   (2) 擦除力气跟着地图走：lambda 变成逐像素的 lambda(M) = lam*(1+beta_m*M)
 #       再加边缘保护：背景强边缘处力气乘一个小系数，别把背景轮廓擦了
+# ----------------------------------------------------------------------------
+# 阶段2 在阶段1（Laplacian L0）基础上增加两个机制：
+#   1. 手工反光地图 M∈[0,1]：用“再模糊后边缘衰减得少”和“边缘弱”两个线索
+#      估计每个像素像不像反光，并乘存在性门避免平坦区误判；
+#   2. 逐像素 λ(M)=lam*(gate+beta_m*M)：地图大的地方擦得狠，无反射区几乎不动，
+#      并乘以 (1-0.7E) 在背景强边缘处保护轮廓。
+# 主要接口：
+#   make_M(img, ...) -> M
+#   laplacian_l0_zishiying(img, lam, M, beta_m=3.0, use_protect=True,
+#                          eps_pix=0.1, gate=0.1, use_reanchor=False) -> (uint8 结果, 轮数)
+# ----------------------------------------------------------------------------
 import cv2
 import numpy as np
 from stage1_jizhun import grad_x, grad_y, lap, solve_T, solve_T_fft, KAPPA, BETAMAX, ADAM_IT
 
 
+# 灰度梯度幅值（Sobel 3×3）并归一化到 0~1，作为边缘强度 E；存在性门与保护权重都用它。
 def bianyuan_qiangdu(img):
     # 灰度梯度的幅值，归一化到 0~1，后面两个地方都要用
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float64) / 255.0
@@ -18,6 +30,7 @@ def bianyuan_qiangdu(img):
     return e
 
 
+# 构造手工反光地图 M（0~1）：r=模糊前后边缘比、w=1-边缘强度，乘存在性门 presence 后混合。参数：pres_div 门阈值；use_e2 用模糊后边缘 e2 当门（抓弱鬼影）；use_cue3 开启平坦区高通异常检测（默认关，仅消融用）。
 def make_M(img, pres_div=0.15, use_e2=False, use_cue3=False):
     # 手工反光地图：
     # 线索1 r：原图边缘 e0 和再模糊一次后的边缘 e2 的比值。
@@ -54,6 +67,7 @@ def make_M(img, pres_div=0.15, use_e2=False, use_cue3=False):
     return M
 
 
+# 自适应 λ 的 Laplacian L0：阈值中的 λ 换成逐像素 lam_map；返回 (uint8 结果, 外循环轮数)。参数：beta_m 地图增益、gate 底噪力度、use_protect 边缘保护、eps_pix 像素保真项、use_reanchor 低频色调回锚（默认关）。
 def laplacian_l0_zishiying(img, lam, M, beta_m=3.0, use_protect=True, eps_pix=0.1, gate=0.1, use_reanchor=False):
     # 和阶段1几乎一样，只有阈值那一步的 lambda 从常数变成了一张图
     # 探针实验教训：弱反光图上"擦一点"不如"不擦"（输入PSNR就很高），

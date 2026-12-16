@@ -2,6 +2,18 @@
 # 关键：成对数据里面纱的监督是精确的 V_gt = 低通(I - T)，强反光下是强信号、低频、易回归
 # （和 NN-A 的弱信号+配方标签困境相反，这是良 posed 任务）
 # 网络输入 I，输出面纱 V̂（3通道低频）；传统重组 T = I - V̂（保高频，因为 V̂ 只含低频）
+# ----------------------------------------------------------------------------
+# 方案B（NN-C）：学习“低频面纱”估计器。
+# 网络：VeilNet 小 U-Net（通道 3→16→32→64，三次下采样，转置卷积还原并跳连拼接），
+#       输出 3 通道面纱，经 tanh*0.5 限幅到 ±0.5。
+# 监督：V_gt = GaussianBlur(I - T, σ=16)，离线预计算为 1/4 分辨率 uint8 存
+#       V_gt_cache/<文件名>.npy，读取时 (q-128)/255 解码再放大回全图尺寸。
+# 训练：trian_5k 打乱后前 4800 训练、其余验证；随机裁 256×256；L1 loss；
+#       Adam(lr=1e-3)，16 epoch，batch 16；每轮覆盖保存 weights/nnC_last.pth。
+# 日志：实验记录/nnC_train_log.txt。
+# 重组（推理时）：T = I - V̂（V̂ 只含低频，高频细节保留）。
+# 说明：路径写死为课程实验环境；复现时需准备 V_gt_cache 或改为在线计算。
+# ----------------------------------------------------------------------------
 import os
 import random
 import time
@@ -33,6 +45,7 @@ def log(msg):
     print(line, flush=True)
 
 
+# VeilNet 网络结构：三层下采样编码 + 三次转置卷积上采样（与编码层 concat 跳连），1×1 卷积输出 3 通道面纱，tanh*0.5 限幅。
 class VeilNet(nn.Module):
     # 小 U-Net 回归低频面纱；输出不加 sigmoid（面纱可正可负小幅），用 tanh*0.5 限幅
     def __init__(self):
@@ -57,6 +70,7 @@ class VeilNet(nn.Module):
         return torch.tanh(self.head(u1)) * 0.5     # 面纱幅值限在 ±0.5
 
 
+# 数据集：读取 (I, T) 随机裁 256×256 图块，并读对应缓存的低频面纱监督；返回 (It: 3×256×256 [0,1], Vt: 3×256×256)。
 class VeilData(Dataset):
     def __init__(self, names):
         self.names = names
@@ -89,6 +103,7 @@ class VeilData(Dataset):
         return It, Vt
 
 
+# 训练主流程：切分训练/验证集 → 建 DataLoader → 每轮训练并验证 L1 → 记录日志并保存最新权重。
 def main():
     names = sorted(os.listdir(BL))
     random.seed(42); random.shuffle(names)

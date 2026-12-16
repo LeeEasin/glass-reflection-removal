@@ -1,5 +1,16 @@
 # 统一管线入口：Demo 与评测都只调这里，内部配置以后换了只改这一个文件
 # strength 滑条：0=保守（交付默认：门控自适应+路由去面纱），1=激进（全局强平滑）
+# ----------------------------------------------------------------------------
+# 统一管线入口：传统方法的最终交付主干（路线1），界面与评测都只调这里。
+# 对外接口：
+#   process(I, strength=0.0) -> dict{restored, M, stage2}
+#       strength 语义：0=保守档（门控自适应 L0 + 修复 + 按 TAU 门控级联 NN-C 面纱），
+#                      1=激进档（全局强平滑 L0），中间值线性插值四组参数。
+#   process_safe(I) -> (uint8 图, info)   保底档（见 safe_shift.py）。
+#   stylize(I, T, M, style, alpha=0.7, use_mod=True) -> 风格化 uint8。
+# 依赖同目录：stage1_jizhun / stage2_zishiying / stage3_xiufu / stage4_fengge /
+#             stageB_veil_train(权重 weights/nnC_last.pth) / safe_shift。
+# ----------------------------------------------------------------------------
 import os
 import sys
 _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -16,6 +27,7 @@ _dev = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 _veilnet = None
 
 
+# 懒加载 NN-C 面纱网络 VeilNet 并载入 weights/nnC_last.pth；只初始化一次，设备用 _dev。
 def _get_veilnet():
     global _veilnet
     if _veilnet is None:
@@ -28,6 +40,7 @@ def _get_veilnet():
     return _veilnet
 
 
+# 用 NN-C 预测全分辨率面纱 V̂（H×W×3，范围约 ±0.5）：先 edge-pad 到 8 的倍数再裁回，避免上/下采样尺寸不一致。
 def veil_hat(img):
     net = _get_veilnet()
     h, w = img.shape[:2]
@@ -39,6 +52,7 @@ def veil_hat(img):
     return V[:h, :w, :]
 
 
+# 主处理函数：按 strength 走保守/激进/插值三种分支；保守档在 e=mean|V̂(I)|>TAU=0.0137 时再级联一次 NN-C 去残余面纱。返回 dict，含 restored(结果图)、M(反光图)、stage2(抑制后未修复图，可能为空)。
 def process(I, strength=0.0):
     # 返回 dict：复原图 + 中间量（M 热图、抑制后未修复图），供界面展示
     M = make_M(I)
@@ -63,6 +77,7 @@ def process(I, strength=0.0):
     return {"restored": A, "M": M, "stage2": s2}
 
 
+# 保底档入口：转调同目录 safe_shift.safe_process，返回 (结果图, 信息字典{c_pred, acted})。
 def process_safe(I):
     """
     保底档：只做"要么原样输出、要么整体减 1 灰阶"，保证不劣于输入。
@@ -74,6 +89,7 @@ def process_safe(I):
     return safe_process(I, ret_info=True)
 
 
+# 风格化输出：先算 T 的风格图 S，再用 Mp=make_Mprime(I,T,M) 与 alpha 组成逐像素权重 w，做 S 与 T 的混合，防止把残留反光固化成笔触。
 def stylize(I, T, M, style, alpha=0.7, use_mod=True):
     # I 只用于算 M'（残差风险图）；T 为复原图；M 为置信图
     fn = dict(F4.FENGGES)[style]

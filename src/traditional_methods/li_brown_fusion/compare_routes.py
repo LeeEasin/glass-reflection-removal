@@ -1,5 +1,15 @@
 # 路线对比：输入 / 路线1(交付默认: 解析门控+NN-C路由) / 路线2(相对平滑度) / 真值
 # 强子集6张 + 弱子集6张，同表 PSNR/SSIM + 每张四联对照图
+# ----------------------------------------------------------------------------
+# 内容：在验证集弱/强各 6 张上对比 输入 / 路线1(交付默认) / 路线2(相对平滑度) / 真值：
+#   - 打印每张与子集平均 PSNR；SSIM 一并写入 结果/路线对比/route_compare.csv；
+#   - 每张输出四联对比图 cmp_<子集>_<文件名>.png。
+# 常量：TAU=0.0137 是路线1 级联 NN-C 面纱的门控阈值（与 pipeline_entry 保持一致）。
+# 函数：
+#   route1(I)  解析门控 +（NN-C 能量超阈时）二次去面纱；
+#   route2(I)  relsmo 默认参数(lam=50, thr=0.05) 取 L1 作为背景输出。
+# 注意：该脚本直接依赖同目录上一级的 traditional_methods 与权重文件 nnC_last.pth。
+# ----------------------------------------------------------------------------
 import os
 import sys
 sys.path.insert(0, r"D:\数字图像处理大作业\反射去除\src\traditional_methods")
@@ -26,6 +36,7 @@ net.load_state_dict(torch.load(r"D:\数字图像处理大作业\反射去除\src
 net.eval()
 
 
+# NN-C 推理全分辨率面纱 V̂：pad 到 8 的倍数前向，再裁回 H×W×3。
 def veil_hat(img):
     h, w = img.shape[:2]
     ph, pw = (-h) % 8, (-w) % 8
@@ -36,6 +47,7 @@ def veil_hat(img):
     return V[:h, :w, :]
 
 
+# 路线1（交付默认）：make_M → 自适应 L0 → xiufu；若 e=mean|V̂(I)|>TAU，再对修复结果减一次 V̂(A)。
 def route1(I):
     M = make_M(I)
     s2, _ = laplacian_l0_zishiying(I, 0.001, M, 1.0, eps_pix=0.1, gate=0.05)
@@ -46,6 +58,7 @@ def route1(I):
     return A
 
 
+# 路线2：Li & Brown 相对平滑度分离，取 L1（背景/透射层）作为输出；lam=50、thr=0.05 为官方默认参数。
 def route2(I):
     L1, _ = relsmo(I)          # 官方默认 lam=50 thr=0.05
     return L1

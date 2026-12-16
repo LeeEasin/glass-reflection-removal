@@ -17,12 +17,15 @@
 # 3) 未签名的 .app 首次打开会被 Gatekeeper 拦：右键→打开，或
 #      xattr -dr com.apple.quarantine "dist/玻璃反射去除Demo.app"
 
+# 脚本约定：任何一步失败立即退出；并先切换到脚本所在目录（保证相对路径以 demo/ 为基准）。
 set -e
 cd "$(dirname "$0")"
 
+# 解释器选择：默认 python3，可通过环境变量 PYTHON 覆盖（如 PYTHON=python3.11 ./build_macos.sh）。
 PY=${PYTHON:-python3}
 
 echo "使用解释器：$($PY -V 2>&1)"
+# 检查 Python 版本 ≥3.10（PyInstaller/依赖要求），并确认 tkinter 可用；任何一项不满足直接给出中文提示。
 $PY -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' || {
   echo "需要 Python 3.10 或更高版本"; exit 1;
 }
@@ -36,6 +39,7 @@ fi
 
 echo
 echo "== 1/3 准备打包环境 =="
+# 打包环境：在当前目录建独立虚拟环境 .venv_mac 并激活，避免污染系统 Python；随后 pip 安装依赖（customtkinter/onnxruntime/opencv-contrib/pillow/pyinstaller）。
 $PY -m venv .venv_mac
 # shellcheck disable=SC1091
 source .venv_mac/bin/activate
@@ -45,11 +49,13 @@ python -m pip install "customtkinter>=5.2.2" "pillow>=10" "numpy>=1.24,<3" \
 
 echo
 echo "== 2/3 打包 .app =="
+# 调用 mac 版 spec：清理旧缓存重新打包，产物为 dist/ReflectionRemover.app。
 pyinstaller --noconfirm --clean ReflectionRemover-mac.spec
 
 echo
 echo "== 3/3 改名并压缩 =="
 rm -rf "dist/玻璃反射去除Demo.app" "dist/玻璃反射去除Demo-macOS.zip"
+# 改名：spec 内部保持 ASCII 名称，最后统一改成中文应用名；ditto 打包可保留可执行权限与资源分支。
 mv "dist/ReflectionRemover.app" "dist/玻璃反射去除Demo.app"
 # ditto 会保留可执行权限与资源分支，适合分发 .app
 ditto -c -k --keepParent "dist/玻璃反射去除Demo.app" "dist/玻璃反射去除Demo-macOS.zip"

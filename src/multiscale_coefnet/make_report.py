@@ -904,8 +904,8 @@ def part_repro(doc):
            ["coefnet_v5c_train.py", "第三阶段锐基修正（最终模型）"],
            ["eval_v5c.py", "全量评测与对比图生成"],
            ["probe_*.py", "诊断探针：理论上界、传统方法、数据统计、反射性质"],
-           ["demo_app_v2.py", "Gradio 交互演示（上传 / 摄像头 / 涂抹 / 强度 / 风格）"],
-           ["app_portable.py", "ONNX + customtkinter 桌面版（免安装打包入口）"],
+           ["demo/demo_app_v2.py", "Gradio 交互演示（上传 / 摄像头 / 涂抹 / 强度 / 风格）"],
+           ["demo/app_portable.py", "ONNX + customtkinter 桌面版（免安装打包入口）"],
            ["gen_report_figs.py", "报告插图生成"]],
           widths=[5.2, 10.4])
     para(doc, "表中第一列是仓库里的实际文件名，保留了历史命名；其功能与第二列的阶段一一对应，按行序即可对应。")

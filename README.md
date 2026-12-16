@@ -27,6 +27,7 @@ R = Σ_{k∈{8,16,32,64}} (α_k + δ_k) · G_k + s · Σ_{k∈{2,4}} δ'_k · G_
 ```
 src/
   multiscale_coefnet/   主方法：多尺度系数网络训练、评测、探针与演示程序
+    demo/               演示程序与打包配置：app_portable.py、demo_app_v2.py、spec、splash.jpg 等
   traditional_methods/  第 6 章 12 类传统方法与风格转换实现
     li_brown_fusion/    Li & Brown 路线与两种方法的融合/硬路由实验
   未交付/               第三方基线仓库与本地参考代码（不入库）
@@ -35,7 +36,7 @@ src/
 ## 环境
 
 ```bash
-pip install -r src/multiscale_coefnet/requirements-demo.txt
+pip install -r src/multiscale_coefnet/demo/requirements-demo.txt
 ```
 
 CPU 可运行，单张 1024×1024 推理约需数秒；有 CUDA 时更快。
@@ -50,7 +51,13 @@ python coefnet_v5_train.py     # 阶段二上：冻结阶段一，训练彩色�
 python coefnet_v5b_train.py    # 阶段二续：从 coefnet_v5_corr_ep10.pth 续训 → coefnet_v5b_corr.pth
 python coefnet_v5c_train.py    # 阶段三：加入 σ=2,4 精细尺度修正 → coefnet_v5c_thin.pth
 python eval_v5c.py 0.7         # 全量评测（精细尺度强度 s=0.7）
-python app_portable.py         # 启动免安装桌面演示程序
+```
+
+演示程序在 `src/multiscale_coefnet/demo` 下运行（需要同目录的 `model_v5c.onnx` 与 `splash.jpg`）：
+
+```bash
+cd demo
+python app_portable.py         # 启动免安装桌面演示程序（打包见同目录 spec）
 ```
 
 评测与消融的中间数据、审计日志由 `probe_*.py` / `audit_*.py` 生成，输出位于 `结果/审计`。
@@ -65,7 +72,7 @@ python app_portable.py         # 启动免安装桌面演示程序
 
 - https://github.com/LeeEasin/glass-reflection-removal/releases/tag/v1.0
 
-下载 `coefnet_weights_v1.0.zip`，解压后放入 `src/multiscale_coefnet/weights/`，即可运行 `demo_app_v2.py` 与 `eval_v5c.py`。压缩包内含三个阶段各自的权重，推理时串联使用：`coefnet_v3.pth`（阶段一，α_k）、`coefnet_v5b_corr.pth`（阶段二，δ_k）、`coefnet_v5c_thin.pth`（阶段三，δ'_k）。其余中间检查点未上传，可由训练脚本重新生成。
+下载 `coefnet_weights_v1.0.zip`，解压后放入 `src/multiscale_coefnet/weights/`，即可运行 `demo/demo_app_v2.py` 与 `eval_v5c.py`。压缩包内含三个阶段各自的权重，推理时串联使用：`coefnet_v3.pth`（阶段一，α_k）、`coefnet_v5b_corr.pth`（阶段二，δ_k）、`coefnet_v5c_thin.pth`（阶段三，δ'_k）。其余中间检查点未上传，可由训练脚本重新生成。
 
 ## 说明
 

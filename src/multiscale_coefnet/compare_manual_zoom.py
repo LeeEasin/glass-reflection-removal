@@ -15,6 +15,7 @@ import cv2
 import torch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "demo"))
 from coefnet_v3_train import (CoefResNet, DEV, imread_cn, multiscale_basis,
                               build_reflection)
 from demo_app_v2 import contrast_restore

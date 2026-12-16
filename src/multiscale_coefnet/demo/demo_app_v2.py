@@ -21,16 +21,19 @@ import torch
 import gradio as gr
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.dirname(HERE)                  # multiscale_coefnet：训练/权重与兄弟目录
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(os.path.dirname(HERE), "traditional_methods"))
+sys.path.insert(0, SRC)
+sys.path.insert(0, os.path.join(os.path.dirname(SRC), "traditional_methods"))
 
 from coefnet_v3_train import DEV
 from coefnet_v5c_train import CoefNetV5C, multiscale6
 import stage4_fengge as F4
 
-W_THIN = os.path.join(HERE, "weights", "coefnet_v5c_thin.pth")
-W_BASE = os.path.join(HERE, "weights", "coefnet_v5b_corr.pth")
-W_V3 = os.path.join(HERE, "weights", "coefnet_v3.pth")
+WEIGHTS = os.path.join(SRC, "weights")
+W_THIN = os.path.join(WEIGHTS, "coefnet_v5c_thin.pth")
+W_BASE = os.path.join(WEIGHTS, "coefnet_v5b_corr.pth")
+W_V3 = os.path.join(WEIGHTS, "coefnet_v3.pth")
 S_DEFAULT = 0.7          # 锐基默认强度（全量最优且误伤最少）
 
 _net = None

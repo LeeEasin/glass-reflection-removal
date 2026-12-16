@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 """macOS 打包配置（必须在 Mac 上执行，Windows 无法交叉编译）
 
-用法（在 src/multiscale_coefnet 下）：
+用法（在 src/multiscale_coefnet/demo 下）：
     ./build_macos.sh
 产物：dist/玻璃反射去除Demo.app（脚本会把 ReflectionRemover.app 改名）
 

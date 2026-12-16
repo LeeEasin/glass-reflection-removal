@@ -13,6 +13,7 @@ plt.rcParams["axes.unicode_minus"] = False
 
 HERE = r"D:\数字图像处理大作业\反射去除\src\multiscale_coefnet"
 sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(HERE, "demo"))
 from coefnet_v3_train import imread_cn
 from demo_app_v2 import infer_R, make_heat
 import stage4_fengge as F4
